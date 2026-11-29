@@ -1,0 +1,72 @@
+// A thread: one suggestion, the conversation about it, the current draft change set and the
+// person's decision on each op. Pure: every function returns a new value.
+
+/** @typedef {{ role: 'user'|'assistant', text: string, at: string, ask?: string[], csId?: string, ms?: number, mode?: string, error?: string }} Turn */
+
+export function newThread(suggestion, { tier = 'default' } = {}) {
+  return {
+    id: 't' + suggestion.id, suggestionId: suggestion.id, tier: tier === 'complex' ? 'complex' : 'default',
+    turns: [{ role: 'user', text: suggestion.text, at: suggestion.at }],
+    csId: null, decisions: {}, state: 'open',
+  };
+}
+
+export const addUserTurn = (thread, text, at) => ({ ...thread, turns: [...thread.turns, { role: 'user', text, at }] });
+
+/** Append what Claude answered. A turn that carries a draft makes it the thread's current one. */
+export function addAssistantTurn(thread, turn) {
+  return { ...thread, turns: [...thread.turns, { role: 'assistant', ...turn }], csId: turn.csId ?? thread.csId };
+}
+
+const OP_FIELDS = ['op', 'target', 'into', 'parent', 'from', 'to', 'new_text'];
+const opKey = op => JSON.stringify(OP_FIELDS.map(k => op[k] ?? null));
+
+/** Decisions for a revised list: an op that is word for word the op it was keeps its decision. */
+export function carryDecisions(prevCs, prevDecisions, nextCs) {
+  if (!prevCs) return {};
+  const decided = new Map(prevCs.ops.filter(o => prevDecisions[o.id]).map(o => [opKey(o), prevDecisions[o.id]]));
+  const out = {};
+  for (const op of nextCs.ops) if (decided.has(opKey(op))) out[op.id] = decided.get(opKey(op));
+  return out;
+}
+
+export function decide(thread, opId, decision) {
+  const decisions = { ...thread.decisions };
+  if (decision === 'accept' || decision === 'reject') decisions[opId] = decision; else delete decisions[opId];
+  return { ...thread, decisions };
+}
+
+/** Accept every op code found nothing wrong with; what the person already rejected stays rejected. */
+export function acceptAll(thread, verdict) {
+  const decisions = { ...thread.decisions };
+  for (const op of verdict.ops) if (op.status === 'ok' && decisions[op.id] !== 'reject') decisions[op.id] = 'accept';
+  return { ...thread, decisions };
+}
+
+/** The workspace without this thread's draft. A workspace is a value: its change sets are swapped, nothing is re-parsed. */
+export function withoutDraft(ws, thread) {
+  if (!thread.csId) return ws;
+  const kept = ws.changeSets.filter(c => !(c.id === thread.csId && c.status === 'draft'));
+  return kept.length === ws.changeSets.length ? ws : { ...ws, changeSets: kept };
+}
+
+/** The workspace with `cs` as this thread's draft, in place of its previous one. */
+export function withDraft(ws, thread, cs) {
+  return { ...ws, changeSets: [...withoutDraft(ws, thread).changeSets, cs] };
+}
+
+export const draftOf = (thread, ws) => (thread.csId ? ws.changeSets.find(c => c.id === thread.csId && c.status === 'draft') || null : null);
+
+/** "new" | "asking" | "draft" | "landed" | "exported" | "dropped" */
+export function threadStatus(thread, ws) {
+  if (thread.state !== 'open') return thread.state;
+  if (draftOf(thread, ws)) return 'draft';
+  const last = [...thread.turns].reverse().find(t => t.role === 'assistant' && !t.error);
+  return last && last.ask && last.ask.length ? 'asking' : 'new';
+}
+
+/** The id for this thread's next change set: cs-<thread>-<n>. */
+export function nextChangeSetId(thread) {
+  const n = thread.turns.filter(t => t.csId).length + 1;
+  return `cs-${thread.id}-${n}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+}

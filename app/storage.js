@@ -65,7 +65,7 @@ function take(docs, entry, missing) {
   try { return JSON.parse(json); } catch { throw new StoreError('damaged', `the saved copy of ${entry.id} does not read back`); }
 }
 
-/** Session { ws, source, suggestions, guideDone } → documents. */
+/** Session { ws, source, suggestions, guideDone, threads } → documents. */
 export function toDocs(session, { savedAt } = {}) {
   const b = JSON.parse(exportBundle(session.ws, { now: savedAt, tool: null }));
   const docs = new Map();
@@ -86,6 +86,7 @@ export function toDocs(session, { savedAt } = {}) {
     history: b.history.map(h => put(docs, `ws.h.${safe(h.id)}`, h)),
     trash: put(docs, 'ws.trash', { items: b.trash }),
     suggestions: put(docs, 'ws.suggestions', { items: session.suggestions || [] }),
+    threads: (session.threads || []).map(t => put(docs, `ws.t.${safe(t.id)}`, t)),
   };
   docs.set('ws.meta', meta);
   return docs;
@@ -103,6 +104,7 @@ export function fromDocs(docs, { today } = {}) {
   const files = all(meta.files), groups = all(meta.registry), changeSets = all(meta.changeSets), history = all(meta.history);
   const trash = meta.trash ? take(docs, meta.trash, missing) : { items: [] };
   const suggestions = meta.suggestions ? take(docs, meta.suggestions, missing) : { items: [] };
+  const threads = all(meta.threads);
   if (missing.length) throw new StoreError('incomplete', `parts of the saved workspace are missing: ${missing.join(', ')}`, { missing });
 
   const bundle = {
@@ -113,7 +115,7 @@ export function fromDocs(docs, { today } = {}) {
   let ws;
   try { ws = importBundle(JSON.stringify(bundle), { today }); }
   catch (e) { throw new StoreError('damaged', `the saved workspace does not open: ${e.message}`); }
-  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true };
+  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads };
 }
 
 /** What to write and what to delete to turn `prev` into `next`. */
