@@ -35,12 +35,38 @@ export function restoreDraft(ws, item, { id, now }) {
     return n && n.file === item.path && n.kind !== 'root' && n.bkind !== 'frontmatter' ? n : null;
   };
   const body = item.text.replace(/\s+$/, '');
-  const before = HEADING.test(body) ? null : here(item.after);
+  const isSection = HEADING.test(body);
+  const before = isSection ? null : here(item.after);
   const top = () => [...ws.byId.values()].find(n => n.file === item.path && (n.kind === 'skill' || n.kind === 'file')) || null;
-  const parent = (before && before.span && before.kind !== 'section' ? before : null) || here(item.parent) || top();
+  const after = before && before.span && before.kind !== 'section' ? before : null;
+  const parent = after || here(item.parent) || top();
   if (!parent) return null;
+  // Say where it goes, and never claim the original place unless that is what it is.
+  const name = n => { const s = String(n.name || n.id); return s.length > 40 ? s.slice(0, 40) + '…' : s; };
+  const hasSections = parent.children && parent.children.some(c => c.kind === 'section' && c.file === item.path);
+  const place = after ? (item.adjacent === true ? T.trash.placeExact(name(after)) : T.trash.placeAfter(name(after)))
+    : isSection ? T.trash.placeFirst(name(parent))
+    : parent.span || !hasSections ? T.trash.placeEnd(name(parent)) : T.trash.placeBody(name(parent));
   const first = body.split('\n')[0];
   return normalizeChangeSet(
-    { understanding: T.trash.understanding, ops: [{ op: 'add', parent: parent.id, new_text: body, why: T.trash.why(typeof item.date === 'string' ? item.date : ''), why_new: T.trash.reason }] },
+    { understanding: T.trash.understanding, ops: [{ op: 'add', parent: parent.id, new_text: body, why: T.trash.why(typeof item.date === 'string' ? item.date : '', place), why_new: T.trash.reason }] },
     { id, source: 'human', suggestion: `${T.trash.reason}：${first.length > 60 ? first.slice(0, 60) + '…' : first}`, created: now });
+}
+
+/**
+ * The keys of the trash items that are back in the skill: a restore thread has landed, its landing
+ * stands, and the list that landed still holds the add of that very text.
+ */
+export function restoredKeys(ws, threads) {
+  const out = [];
+  for (const t of Array.isArray(threads) ? threads : []) {
+    if (!t || typeof t.restores !== 'string' || t.state !== 'landed') continue;
+    const cs = ws.changeSets.find(c => c.id === t.csId && c.status === 'landed');
+    const item = ws.trash.find(x => wellFormed(x) && trashKey(x) === t.restores);
+    const entry = cs && ws.history.find(e => e.changeSet === cs.id && !e.undone);
+    if (!cs || !item || !entry) continue;
+    const text = item.text.replace(/\s+$/, '');
+    if (cs.ops.some(o => o.op === 'add' && o.new_text === text && Array.isArray(entry.applied) && entry.applied.includes(o.id))) out.push(t.restores);
+  }
+  return out;
 }

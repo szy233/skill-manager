@@ -16,7 +16,7 @@ import { renderCandidates } from './shape.js';
 import { findSignals } from '../core/index.js';
 import { whereOf } from './viewmodel.js';
 import { checkCap, withCap } from './budget.js';
-import { trashList, trashKey, restoreDraft } from './trash.js';
+import { trashList, trashKey, restoreDraft, restoredKeys } from './trash.js';
 import { stampChangeSet } from '../core/index.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
@@ -142,7 +142,7 @@ let sample = null, abortTurn = null, currentRun = null;
 function analyse(text) {
   const s = state.get();
   const thread = threadOf(s, s.threadId);
-  if (!thread || s.running || thread.state !== 'open' || !sample) return false;
+  if (!thread || s.running || thread.state !== 'open' || !sample || thread.restores) return false;   // a restore is the page's own draft, never sent
   runAnalysis(s, thread, text);
   return true;
 }
@@ -358,8 +358,9 @@ function openCap(key) {
   const read = () => {
     const now = (state.get().ws.budgets.find(x => x.key === key) || b).now;
     const r = checkCap(input.value, now);
-    save.disabled = !r.ok;
-    problem.textContent = r.ok ? '' : T.cap.error[r.code];
+    const busy = Boolean(state.get().running);                       // a cap changed mid-answer would throw the answer away
+    save.disabled = !r.ok || busy;
+    problem.textContent = busy ? T.cap.busy : r.ok ? '' : T.cap.error[r.code];
     below.hidden = !(r.ok && r.below);
     return r;
   };
@@ -367,8 +368,8 @@ function openCap(key) {
   const form = h('form', { class: 'cap-form', onsubmit: e => {
     e.preventDefault();
     const r = read();
-    if (!r.ok) return;
     const now = state.get();
+    if (!r.ok || now.running) return;
     if (now.ws.config.landing === 'export') return;
     state.set({ ws: withCap(now.ws, key, r.cap) });
     persist();
@@ -479,7 +480,7 @@ state.subscribe((next, prev) => {
         })),
         skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip` })),
         tally: tally(next.ws),
-        trash: trashList(next.ws, { restored: next.threads.filter(t => t.restores && t.state === 'landed').map(t => t.restores) }), trashOpen: next.trashOpen,
+        trash: trashList(next.ws, { restored: restoredKeys(next.ws, next.threads) }), trashOpen: next.trashOpen, own: Boolean(thread && thread.restores),
       }, changeActions);
     }
     fill(guideSlot, next.guideDone ? null : guide({

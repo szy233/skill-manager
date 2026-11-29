@@ -89,7 +89,8 @@ export function renderChanges(body, view, actions) {
       h('p', { class: 'changes-source' }, h('span', { class: 'tag' }, T.changes.source[r.source])),
       r.understanding ? h('p', { class: 'changes-understanding' }, r.understanding) : null,
       r.stale ? h('p', { class: 'changes-stale', role: 'status' }, T.changes.stale(r.stale),
-        h('button', { type: 'button', class: 'link', id: 'reanalyse', disabled: view.locked, onclick: actions.reanalyse }, T.talk.again)) : null,
+        view.own ? ` ${T.trash.staleOwn}`      // the page's own draft from the trash: there is nothing to ask Claude again
+          : h('button', { type: 'button', class: 'link', id: 'reanalyse', disabled: view.locked, onclick: actions.reanalyse }, T.talk.again)) : null,
       r.handoff ? h('p', { class: 'changes-handoff' }, T.changes.handoff) : null,
       moved.length ? h('ul', { class: 'changes-budgets' }, moved.map(b => h('li', { dataset: { state: b.state } },
         h('span', { class: 'budget-label' }, b.label), h('span', {}, T.changes.budget(b.before.toLocaleString('en-US'), b.after.toLocaleString('en-US'), b.cap.toLocaleString('en-US'))),
@@ -114,7 +115,7 @@ export function renderChanges(body, view, actions) {
              h('p', { class: 'land-note' }, T.changes.exportNote)]
           : [h('button', { type: 'button', class: 'solid', id: 'land', disabled: view.locked || !r.canLand, onclick: e => { e.currentTarget.disabled = true; actions.land(); } }, T.changes.land(r.accepted)),
              r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null,
-             r.overs.map(o => h('button', { type: 'button', class: 'quiet find-offsets', disabled: view.locked || !view.canAsk, onclick: () => actions.findOffsets(o.label, o.over) }, T.changes.findOffsets))]));
+             view.own ? null : r.overs.map(o => h('button', { type: 'button', class: 'quiet find-offsets', disabled: view.locked || !view.canAsk, onclick: () => actions.findOffsets(o.label, o.over) }, T.changes.findOffsets))]));
   } else {
     parts.push(h('p', { class: 'changes-empty' }, view.hint || T.changes.noDraft));
   }

@@ -20,7 +20,11 @@ test('a removed unit comes back after the unit that preceded it', () => {
   const cs = restoreDraft(ws, ws.trash[0], { id: 'back1', now: AT });
   assert.deepEqual([cs.id, cs.source, cs.status, cs.created, cs.suggestion], ['back1', 'human', 'draft', AT, '从回收站恢复：3. Third step, not a shortcut.']);
   assert.deepEqual(cs.ops.map(o => [o.op, o.parent, o.new_text, o.why_new]), [['add', 'd.skill/steps#2', '3. Third step, not a shortcut.', '从回收站恢复']]);
-  assert.equal(cs.ops[0].why, '2026-01-02 落地时被删掉，现在原样放回。');
+  assert.equal(cs.ops[0].why, '2026-01-02 落地时被删掉。放回原处：「2. Brief.」之后。');
+  // the same place, but something stood between them: the card must not claim the original place
+  assert.equal(restoreDraft(ws, { ...ws.trash[0], adjacent: false }, { id: 'b', now: AT }).ops[0].why,
+    '2026-01-02 落地时被删掉。原来的位置已经无法还原，放在「2. Brief.」之后；位置不对的话，落地后再提一条建议挪动它。');
+  assert.equal(restoreDraft(ws, { ...ws.trash[0], adjacent: undefined }, { id: 'b', now: AT }).ops[0].why.includes('无法还原'), true, 'saved before the place was recorded');
   const stamped = stampChangeSet(ws, cs);
   assert.deepEqual(validate(ws, stamped).ops.map(o => o.status), ['ok']);
   const back = land(ws, stamped, 6);
@@ -34,6 +38,7 @@ test('when the unit before it is gone too, it comes back at the end of its secti
   assert.deepEqual([third.after, third.parent], ['d.skill/steps#2', 'd.skill/steps']);
   const cs = restore(ws, third);
   assert.equal(cs.ops[0].parent, 'd.skill/steps');
+  assert.equal(cs.ops[0].why, '2026-01-02 落地时被删掉。原来的位置已经无法还原，放在「Steps」的末尾；位置不对的话，落地后再提一条建议挪动它。');
   assert.deepEqual(validate(ws, cs).ops.map(o => o.status), ['ok']);
   assert.equal(land(ws, cs, 3).files.get(S).endsWith('1. Read `references/limits.md` first.\n3. Third step, not a shortcut.\n'), true);
 });
@@ -55,6 +60,7 @@ test('a removed section comes back whole, under what held it', () => {
   assert.deepEqual([item.sid, item.after, item.parent], ['d.skill/steps', 'd.skill/fixed', 'd']);
   const cs = restore(ws, item);
   assert.deepEqual([cs.ops[0].parent, cs.ops[0].new_text.startsWith('## Steps\n')], ['d', true]);    // never inside the section that came before it
+  assert.match(cs.ops[0].why, /原来的位置已经无法还原，放在「demo」里现有小节之前/);
   assert.equal(restoreDraft(demo(), { ...item, after: 'd.skill/steps#1', parent: 'd' }, { id: 'b', now: AT }).ops[0].parent, 'd');   // nor after a unit inside another section
   assert.deepEqual(validate(ws, cs).ops.map(o => o.status), ['ok']);
   const back = land(ws, cs, 3);
@@ -83,4 +89,21 @@ test('the trash lists what was removed, newest first, with the suggestion that r
   assert.equal(restoreDraft(ws, { ...ws.trash[0], after: { id: 1 }, parent: ['x'] }, { id: 'b', now: AT }).ops[0].parent, 'd');
   const gone = { ...ws, trash: [...ws.trash, { sid: 'x#1', path: 'demo/nowhere.md', text: 'lost', date: '2026-01-04', by: 'cs9', entry: 'h9' }] };
   assert.deepEqual(trashList(gone).map(t => [t.key, t.suggestion, t.canRestore]), [['h9:x#1', '', false], ['h1:d.skill/steps#3', 'a suggestion', true]]);
+});
+
+test('review fix: a piece counts as brought back only while the landed list still holds its add', async () => {
+  const { restoredKeys } = await import('../app/trash.js');
+  const ws = landedDemo(), item = ws.trash[0], key = 'h1:d.skill/steps#3';
+  const cs = stampChangeSet(ws, restoreDraft(ws, item, { id: 'cs-t1-back', now: AT }));
+  const withDraft = { ...ws, changeSets: [...ws.changeSets, cs] };
+  const thread = { id: 't1', restores: key, csId: 'cs-t1-back', state: 'open' };
+  assert.deepEqual(restoredKeys(withDraft, [thread]), [], 'a draft restores nothing yet');
+  const landed = applyChangeSet(withDraft, 'cs-t1-back', { decisions: { op1: 'accept' }, today: '2026-01-06', entryId: 'h6' });
+  assert.deepEqual(restoredKeys(landed, [{ ...thread, state: 'landed' }]), [key]);
+  assert.deepEqual(trashList(landed, { restored: restoredKeys(landed, [{ ...thread, state: 'landed' }]) }), []);
+  // a thread that claims the piece but whose landed list added something else has restored nothing
+  const other = { ...landed, changeSets: landed.changeSets.map(c => (c.id === 'cs-t1-back' ? { ...c, ops: [{ ...c.ops[0], new_text: '3. Something else entirely.' }] } : c)) };
+  assert.deepEqual(restoredKeys(other, [{ ...thread, state: 'landed' }]), []);
+  assert.deepEqual(restoredKeys(landed, [{ ...thread, state: 'landed', csId: 'cs-nowhere' }, { state: 'landed' }, null]), []);
+  assert.deepEqual(restoredKeys(undo(landed, 'h6', { today: '2026-01-07' }), [{ ...thread, state: 'open' }]), []);
 });

@@ -64,8 +64,9 @@ export function renameScan(ws, from) {
  * Returns { files (changed paths only), pins, added, removed }:
  *   pins     [{ sid, path, line }]  where each rewritten, merged-into or moved unit now starts
  *   added    [{ opId, path, line }] where each new unit starts
- *   removed  [{ sid, path, text, also, after, parent }]  each retired or merged-away unit, with the anchored IDs inside it
- *            and where it was: the id that held it and the anchored unit before it (null when none)
+ *   removed  [{ sid, path, text, also, after, parent, adjacent }]  each retired or merged-away unit, with the anchored IDs inside it
+ *            and where it was: the id that held it, the anchored unit before it (null when none),
+ *            and whether that unit stood right before it
  */
 export function applyOps(ws, ops) {
   const open = new Map();
@@ -96,13 +97,14 @@ export function applyOps(ws, ops) {
   const placeOf = n => {
     if (!up) { up = new Map(); walk(ws.tree, c => { for (const k of c.children || []) up.set(k, c); }); }
     const p = up.get(n);
-    if (!p || p.kind === 'root') return { after: null, parent: null };
-    let after = null;
-    for (let i = p.children.indexOf(n) - 1; i >= 0 && after === null; i--) {
+    if (!p || p.kind === 'root') return { after: null, parent: null, adjacent: false };
+    const at = p.children.indexOf(n);
+    let after = null, adjacent = false;
+    for (let i = at - 1; i >= 0 && after === null; i--) {
       const c = p.children[i];
-      if (isAnchored(c) && c.file === n.file && c.bkind !== 'frontmatter') after = c.id;
+      if (isAnchored(c) && c.file === n.file && c.bkind !== 'frontmatter') { after = c.id; adjacent = i === at - 1; }
     }
-    return { after, parent: p.id };
+    return { after, parent: p.id, adjacent };
   };
   const marks = [];                                   // { path, edit } in op order, for pins and added
 

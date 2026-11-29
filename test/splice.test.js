@@ -28,7 +28,7 @@ test('a rewrite with more lines shifts the pins of units below it', () => {
 test('retire removes the unit and reports its text', () => {
   const r = applyOps(ws, [op({ op: 'retire', target: 'd.skill/steps#2' })]);
   assert.equal(text(r, S), orig(S).replace('2. Keep it short.\n', ''));
-  assert.deepEqual(r.removed, [{ sid: 'd.skill/steps#2', path: S, text: '2. Keep it short.', also: [], after: 'd.skill/steps#1', parent: 'd.skill/steps' }]);
+  assert.deepEqual(r.removed, [{ sid: 'd.skill/steps#2', path: S, text: '2. Keep it short.', also: [], after: 'd.skill/steps#1', parent: 'd.skill/steps', adjacent: true }]);
   // the first unit of a section has nothing before it; a unit right under a file is held by the file
   assert.deepEqual(applyOps(ws, [op({ op: 'retire', target: 'd.skill/steps#1' })]).removed.map(x => [x.after, x.parent]), [[null, 'd.skill/steps']]);
   assert.deepEqual(applyOps(ws, [op({ op: 'retire', target: 'd.limits#2' })]).removed.map(x => [x.after, x.parent]), [['d.limits#1', 'd.limits']]);
@@ -124,4 +124,14 @@ test('an insertion right after a rewritten unit is not an overlap; one inside a 
   const r = applyOps(ws, [op({ op: 'rewrite', target: 'd.skill/steps#3', new_text: '3. Third.' }, 'a'), op({ op: 'add', parent: 'd.skill/steps#3', new_text: '4. Fourth.' }, 'b')]);
   assert.ok(text(r, S).endsWith('3. Third.\n4. Fourth.\n'));
   assert.throws(() => applyOps(ws, [op({ op: 'retire', target: 'd.skill/steps' }, 'a'), op({ op: 'add', parent: 'd.skill/steps#1', new_text: 'x' }, 'b')]), e => e.code === 'overlap');
+});
+
+test('review fix: a removed unit records whether the unit before it was right before it', async () => {
+  const { openWorkspace } = await import('../core/workspace.js');
+  const files = new Map([['x/SKILL.md', '---\nname: x\ndescription: X skill.\n---\n# X\n\n## Rules\n\n- First rule here.\n\nA paragraph between.\n\n- Second rule here.\n- Third rule here.\n']]);
+  const x = openWorkspace({ files, today: '2026-01-01' });
+  const place = id => { const r = applyOps(x, [op({ op: 'retire', target: id })]).removed[0]; return [r.after, r.adjacent, r.parent]; };
+  assert.deepEqual(place('x.skill/rules#4'), ['x.skill/rules#3', true, 'x.skill/rules']);
+  assert.deepEqual(place('x.skill/rules#3'), ['x.skill/rules#1', false, 'x.skill/rules'], 'a paragraph stood between them');
+  assert.deepEqual(place('x.skill/rules#1'), [null, false, 'x.skill/rules']);
 });

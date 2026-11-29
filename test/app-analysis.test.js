@@ -222,3 +222,10 @@ test('noticed entries are returned beside the turn, cut to two, and never become
   const odd = await turn(fakeSample([{ text: asText({ ...WITH_ASIDES, noticed: 'lots' }) }]), ws, newThread({ id: 's9', text: 'x', at: 'T0' }));
   assert.deepEqual(odd.noticed, []);
 });
+
+test('review fix: a restore thread is the page\'s own draft and is never sent to Claude', async () => {
+  const ws = example(), sample = fakeSample([{ text: asText(MERGE_5_6) }]);
+  const thread = { ...newThread({ id: 's9', text: '从回收站恢复：8. Save the note', at: '2026-01-01T00:00:00Z' }), restores: 'h1:reading-notes.skill/steps#8', csId: 'cs-ts9-back' };
+  const out = await runTurn({ sample, ws, thread: addUserTurn(thread, '再想想', '2026-01-01T00:01:00Z') });
+  assert.deepEqual([sample.seen.length, out.outcome, out.ws === ws, out.thread.turns.length, out.noticed], [0, 'nothing', true, 2, []]);
+});

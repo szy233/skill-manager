@@ -1271,6 +1271,50 @@ def test_trash(browser):
     context.close()
 
 
+def test_restore_and_cap_never_cost_a_call(browser):
+    cut = {"say": "删掉最后一步。", "ops": [{"op": "retire", "target": "reading-notes.skill/steps#8", "why": "不需要"}]}
+    context = new_context(browser)
+    context.add_init_script("window.__replies = " + json.dumps([{"text": cut}, {"text": cut, "delayMs": 1500}], ensure_ascii=False) + ";")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    zone = page.locator("#zone-changes")
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    zone.locator(".op-card .accept").click()
+    zone.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    # a cap under the size: the restore would push the group further over
+    page.locator("#bar .budget").first.click()
+    page.locator("#cap-input").fill("700")
+    page.locator("#save-cap").click()
+    zone.locator("#trash-toggle").click()
+    zone.locator(".trash-item .restore").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    zone.locator(".op-card .accept").click()
+    calls = page.evaluate("window.__sampleCalls")
+    check("an over-cap restore cannot land and says why", zone.locator("#land").is_disabled() and "超出上限" in zone.locator(".blockers").inner_text())
+    check("a restore offers no way to send it to Claude", zone.locator(".find-offsets").count() == 0 and page.locator("#analyse").count() == 0 and page.locator("#reanalyse").count() == 0
+          and page.locator("#followup").count() == 0 and page.locator("#send-followup").count() == 0)
+    card = zone.locator(".op-card").inner_text()
+    check("the restore card says where the piece goes", "放回原处" in card and "7. End with one line" in card, card)
+    check("and nothing was sent", page.evaluate("window.__sampleCalls") == calls)
+
+    # while Claude is answering, the cap cannot be changed out from under the answer
+    page.locator("#thread-back").click()
+    start_thread(page, text="再删一步")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    page.locator("#bar .budget").first.click()
+    page.wait_for_selector("#cap-input")
+    page.locator("#cap-input").fill("900")
+    check("while Claude is answering, the cap dialog will not save", page.locator("#save-cap").is_disabled() and "分析" in page.locator("#dialog-root .dialog-error").inner_text())
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#zone-changes .op-card")
+    check("so the answer that was paid for arrives", "删掉最后一步" in page.locator("#thread .turn-claude").last.inner_text() and "/ 700" in words(page), words(page))
+    context.close()
+
+
 def test_help_covers_tidy(browser):
     context = new_context(browser)
     page = open_page(context)
@@ -1282,7 +1326,7 @@ def test_help_covers_tidy(browser):
 
 
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_help_covers_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_help_covers_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

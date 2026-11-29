@@ -60,7 +60,7 @@ export function applyChangeSet(ws, csId, { decisions, ownerOk = [], allowGoverne
   const next = openWorkspace({
     files: new Map([...ws.files, ...changed]), config: ws.config, registry, today, pins,
     changeSets: ws.changeSets.map(c => (c.id === csId ? { ...c, status: 'landed' } : c)),
-    trash: [...ws.trash, ...removed.map(r => ({ sid: r.sid, path: r.path, text: r.text, date: today, by: cs.id, entry: id, after: r.after, parent: r.parent }))],
+    trash: [...ws.trash, ...removed.map(r => ({ sid: r.sid, path: r.path, text: r.text, date: today, by: cs.id, entry: id, after: r.after, parent: r.parent, adjacent: r.adjacent }))],
   });
 
   // A second, independent look at the result. Neither should ever fire; if one does, nothing lands.

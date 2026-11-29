@@ -54,6 +54,7 @@ function untilAborted(promise, signal) {
 export async function runTurn({ sample, ws, thread, now = () => new Date().toISOString(), signal, onProgress, signals }) {
   const fail = code => ({ base: ws, ws, thread: addAssistantTurn(thread, { text: '', at: now(), error: code }), outcome: 'error', noticed: [] });
   const kind = kindOf(thread);
+  if (thread.restores) return { base: ws, ws, thread, outcome: 'nothing', noticed: [] };   // the page's own draft from the trash: nothing to ask
   if (typeof sample !== 'function') return fail('no_sample');
 
   let input;
