@@ -7,6 +7,7 @@
 // written after them, and old documents are removed only after it: a save that stops anywhere leaves
 // the previous workspace whole.
 
+import { sane } from './candidates.js';
 import { exportBundle, importBundle, BUNDLE_FORMAT } from '../core/bundle.js';
 import { sha1Hex } from '../core/sha1.js';
 
@@ -117,7 +118,7 @@ export function fromDocs(docs, { today } = {}) {
   let ws;
   try { ws = importBundle(JSON.stringify(bundle), { today }); }
   catch (e) { throw new StoreError('damaged', `the saved workspace does not open: ${e.message}`); }
-  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads, candidates: (candidates && candidates.items) || [] };
+  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads, candidates: sane(candidates && candidates.items) };
 }
 
 /** What to write and what to delete to turn `prev` into `next`. */

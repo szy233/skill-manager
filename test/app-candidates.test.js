@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fingerprintOf, fromSignals, fromNoticed, reconcile, shown, tally } from '../app/candidates.js';
+import { fingerprintOf, fromSignals, fromNoticed, reconcile, shown, tally, sane } from '../app/candidates.js';
+import { T } from '../app/text.js';
 import { toDocs, fromDocs } from '../app/storage.js';
 import { findSignals } from '../core/signals.js';
 import { importBundle } from '../core/bundle.js';
@@ -56,11 +57,45 @@ test('a dismissed candidate stays dismissed while its units are unchanged, and c
   assert.deepEqual([back && back.state, back && back.created], ['open', '2026-06-01']);
 });
 
-test('an open candidate is gone after 30 days', () => {
+// The page hands reconcile what code finds today on every visit, so "gone" has to hold against that.
+test('an open candidate nobody acted on stops being shown after 30 days, even though code still finds it', () => {
   const ws = repetitive();
   const list = reconcile([], fresh(ws, '2026-01-01'), { ws, today: '2026-01-01' });
-  assert.equal(reconcile(list, [], { ws, today: '2026-01-31' }).length, list.length);
-  assert.equal(reconcile(list, [], { ws, today: '2026-02-01' }).length, 0);
+  const day30 = reconcile(list, fresh(ws, '2026-01-31'), { ws, today: '2026-01-31' });
+  assert.deepEqual([day30.length, day30.every(c => c.state === 'open' && c.created === '2026-01-01')], [list.length, true]);
+  const day31 = reconcile(day30, fresh(ws, '2026-02-01'), { ws, today: '2026-02-01' });
+  assert.deepEqual([day31.length, day31.every(c => c.state === 'expired'), shown(day31)], [list.length, true, []]);
+  const day150 = reconcile(day31, fresh(ws, '2026-06-01'), { ws, today: '2026-06-01' });
+  assert.deepEqual([day150.every(c => c.state === 'expired'), shown(day150)], [true, []], 'it does not come back with a new date');
+  // ...until the text it rests on changes: then it is a new finding
+  const changed = edited(ws, '7. Send the minutes within 24 hours of the meeting.', '7. Send the minutes within 24 hours of the meeting, always.');
+  const after = reconcile(day150, fresh(changed, '2026-06-02'), { ws: changed, today: '2026-06-02' });
+  const back = after.find(c => c.evidence.units.includes(P + 'steps#7'));
+  assert.deepEqual([back && back.state, back && back.created], ['open', '2026-06-02']);
+  // one the person turned down or opened does not expire into anything else
+  const acted = list.map((c, i) => (i === 0 ? { ...c, state: 'dismissed' } : i === 1 ? { ...c, state: 'taken' } : c));
+  assert.deepEqual(reconcile(acted, fresh(ws, '2026-06-01'), { ws, today: '2026-06-01' }).slice(0, 2).map(c => c.state), ['dismissed', 'taken']);
+});
+
+test('saved candidates of the wrong shape are dropped, never thrown on', () => {
+  const ws = repetitive();
+  const good = reconcile([], fresh(ws), { ws, today: TODAY });
+  const junk = [null, 'x', 7, {}, { id: 'c1', state: 'open' }, { ...good[0], evidence: null }, { ...good[0], evidence: { type: 'similar', units: 'all' } },
+    { ...good[0], evidence: { type: 'similar', units: [null] } }, { ...good[0], fingerprint: 5 }, { ...good[0], created: 20260101 }, { ...good[0], state: 'whatever' }, { ...good[0], note: { html: '<b>' } }];
+  assert.deepEqual(sane(junk), []);
+  assert.deepEqual(sane('x'), []);
+  assert.deepEqual(sane(undefined), []);
+  assert.deepEqual(sane([...junk, ...good]), good);
+  assert.deepEqual(reconcile(junk, [], { ws, today: TODAY }), []);
+  assert.deepEqual(reconcile([...junk, ...good], fresh(ws), { ws, today: TODAY }), good);
+  assert.deepEqual(shown(junk), []);
+  assert.deepEqual(shown([...junk, ...good]), shown(good));
+});
+
+test('a finding of near-copies asks; only exact copies are said to be mergeable', () => {
+  assert.equal(T.candidates.similar(3, 100, false), '这 3 条内容有 100% 相同，可以并成一条。');
+  assert.equal(T.candidates.similar(2, 86, false), '这 2 条内容有 86% 相同。它们可能是同一条规则，也可能只差在一个要紧的词上，看看能不能并成一条。');
+  assert.equal(T.candidates.similar(2, 86, true), '两个 skill 里这 2 条内容有 86% 相同。它们可能是同一条规则，也可能只差在一个要紧的词上，看看能不能并成一条。');
 });
 
 test('a candidate whose unit was retired is gone', () => {

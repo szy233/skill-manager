@@ -152,3 +152,13 @@ test('a part never ends inside an emoji, so each document survives UTF-8', () =>
     assert.equal(fromDocs(viaUtf8, { today: 't' }).ws.files.get('e/SKILL.md'), text, `pad ${pad.length}`);
   }
 });
+
+test('review fix: a saved candidates document of the wrong shape opens as no candidates', async () => {
+  const s = { ws: landedDemo(), source: 'own', suggestions: [], guideDone: false, threads: [], candidates: [] };
+  for (const items of ['x', [null], [{ id: 'c1' }], { a: 1 }]) {
+    const docs = toDocs(s, SAVED);
+    const key = [...docs.keys()].find(k => k.startsWith('ws.candidates'));
+    docs.set(key, { ...docs.get(key), items });
+    assert.deepEqual(fromDocs(docs).candidates, [], JSON.stringify(items));
+  }
+});

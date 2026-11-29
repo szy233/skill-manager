@@ -180,7 +180,7 @@ export const T = {
     copyManual: '复制没有成功。请在下面的框里全选后手动复制。',
   },
   candidates: {
-    similar: (n, pct, cross) => `${cross ? '两个 skill 里' : ''}这 ${n} 条内容有 ${pct}% 相同，可以并成一条。`,
+    similar: (n, pct, cross) => `${cross ? '两个 skill 里' : ''}这 ${n} 条内容有 ${pct}% 相同${pct >= 100 ? '，可以并成一条。' : '。它们可能是同一条规则，也可能只差在一个要紧的词上，看看能不能并成一条。'}`,
     brokenRef: name => `这里提到了 ${name}，但 skill 里没有这个文件。`,
     long: words => `这一条有 ${words} 词，比别的长得多，可以看看能不能收紧。`,
     aside: 'Claude 在分析时顺带注意到这里。',

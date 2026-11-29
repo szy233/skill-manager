@@ -10,6 +10,14 @@ import { T } from './text.js';
 const EXPIRY_DAYS = 30, MAX_SHOWN = 3, MAX_ASIDES = 2, MAX_NOTE = 300;
 const daysBetween = (a, b) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400000);
 
+const STATES = ['open', 'dismissed', 'taken', 'expired'];
+const isText = v => typeof v === 'string' && v.length > 0;
+const wellFormed = c => Boolean(c) && typeof c === 'object' && isText(c.id) && isText(c.fingerprint) && isText(c.created) && !Number.isNaN(Date.parse(c.created.slice(0, 10))) &&
+  typeof c.note === 'string' && STATES.includes(c.state) && Boolean(c.evidence) && typeof c.evidence === 'object' && isText(c.evidence.type) &&
+  Array.isArray(c.evidence.units) && c.evidence.units.length > 0 && c.evidence.units.every(isText);
+/** Candidates as they come back from storage: anything of the wrong shape is left out, nothing is trusted. */
+export const sane = list => (Array.isArray(list) ? list.filter(wellFormed) : []);
+
 /** What a finding rests on, as one string: its type, its units, and what those units say now. Null if a unit is gone. */
 export function fingerprintOf(ws, evidence) {
   const nodes = evidence.units.map(id => resolveId(ws, id));
@@ -50,10 +58,12 @@ export function fromNoticed(ws, noticed, today) {
  * The list to keep: what is still true of the workspace, plus what is new.
  * A candidate lives as long as its units say what they said when it was found; so a finding the
  * person turned down stays turned down, and returns only as a new finding once the text changes.
- * An open candidate nobody acted on is removed after 30 days.
+ * An open candidate nobody acted on for 30 days becomes "expired": it is kept, unseen, so that the
+ * same finding does not return the next time code looks; it too ends when the text changes.
  */
 export function reconcile(existing, incoming, { ws, today }) {
-  const kept = existing.filter(c => fingerprintOf(ws, c.evidence) === c.fingerprint && !(c.state === 'open' && daysBetween(c.created, today) > EXPIRY_DAYS));
+  const kept = sane(existing).filter(c => fingerprintOf(ws, c.evidence) === c.fingerprint)
+    .map(c => (c.state === 'open' && daysBetween(c.created, today) > EXPIRY_DAYS ? { ...c, state: 'expired' } : c));
   const have = new Set(kept.map(c => c.fingerprint));
   const added = [];
   for (const c of incoming) if (!have.has(c.fingerprint)) { have.add(c.fingerprint); added.push(c); }
@@ -63,7 +73,7 @@ export function reconcile(existing, incoming, { ws, today }) {
 const rank = c => (c.evidence.type === 'similar' ? (c.evidence.crossSkill ? 0 : 1) : c.evidence.type === 'broken_ref' ? 2 : c.origin === 'aside' ? 3 : 4);
 /** The few to put in front of the person: open ones only, the most telling first. */
 export function shown(candidates) {
-  return candidates.filter(c => c.state === 'open')
+  return sane(candidates).filter(c => c.state === 'open')
     .sort((a, b) => rank(a) - rank(b) || (b.evidence.ratio || 0) - (a.evidence.ratio || 0))
     .slice(0, MAX_SHOWN);
 }
