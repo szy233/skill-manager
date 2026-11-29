@@ -401,7 +401,78 @@ def test_storage_fallbacks(browser):
     context.close()
 
 
-TESTS = [test_shell, test_map_and_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks]
+def test_guide_and_suggestions(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#talk .guide")
+    steps = page.locator("#talk .guide li")
+    check("a first visit shows three steps", steps.count() == 3, str(steps.count()))
+    check("the first step is the live one", "now" in (steps.nth(0).get_attribute("class") or "") and "说一句" in steps.nth(0).inner_text())
+    check("the other two say when they arrive", all("下一版开放" in steps.nth(i).inner_text() for i in (1, 2)))
+    check("an empty list invites a first suggestion", "还没有建议" in page.locator("#talk .suggestions").inner_text())
+    send = page.locator("#send-suggestion")
+    check("nothing to send yet", send.is_disabled())
+    page.locator("#suggestion-box").fill("   \n ")
+    check("whitespace cannot be sent", send.is_disabled())
+    page.locator("#suggestion-box").fill("字" * 2001)
+    check("an over-long suggestion is refused with its length", send.is_disabled() and "2,001" in page.locator("#talk .composer-error").inner_text())
+
+    ready = page.locator("#talk .guide .ready")
+    check("the example comes with two suggestions to try", ready.count() == 2, str(ready.count()))
+    ready.first.click()
+    box = page.locator("#suggestion-box").input_value()
+    check("clicking one fills the box", box == "把第 5 步和第 6 步合成一步", box)
+    check("and clears the complaint", page.locator("#talk .composer-error").inner_text() == "" and send.is_enabled())
+    send.click()
+    page.wait_for_selector("#talk .suggestion")
+    first = page.locator("#talk .suggestion").first.inner_text()
+    check("sending lists it with an honest note", "把第 5 步和第 6 步合成一步" in first and "已记下" in first and "下一版开放" in first, first)
+    check("the box is cleared", page.locator("#suggestion-box").input_value() == "")
+    check("the guide closes after the first suggestion", page.locator("#talk .guide").count() == 0)
+
+    page.locator("#suggestion-box").fill("<img src=x onerror=alert(1)> 第二条")
+    page.keyboard.press("Control+Enter")
+    page.wait_for_function("document.querySelectorAll('#talk .suggestion').length === 2")
+    texts = page.locator("#talk .suggestion .suggestion-text").all_inner_texts()
+    check("the newest is on top, shown as typed", texts[0] == "<img src=x onerror=alert(1)> 第二条" and page.locator("#talk .suggestion img").count() == 0, str(texts))
+    check("the note sits under the newest only", page.locator("#talk .suggestion-note").count() == 1)
+
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("after a reload the suggestions are still listed", page.locator("#talk .suggestion").count() == 2)
+    check("and the guide stays closed", page.locator("#talk .guide").count() == 0)
+
+    page.locator("#open-help").click()
+    page.wait_for_selector("#dialog-root .guide")
+    text = page.locator("#dialog-root .dialog").inner_text()
+    check("help brings the three steps back", page.locator("#dialog-root .guide li").count() == 3)
+    check("and explains the zones", all(w in text for w in ("对话", "结构", "改动")))
+    check("and all six reference labels", all(w in text for w in ("要先读", "数字来自", "受它约束", "交给", "产物", "提到")), text)
+    page.keyboard.press("Escape")
+
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("suggestions written for the example go with it", page.locator("#talk .suggestion").count() == 0)
+    check("your own skill gets no ready-made suggestions", page.locator("#talk .ready").count() == 0)
+    context.close()
+
+    # the guide can be put away without writing anything
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#talk .guide")
+    page.locator("#guide-done").click()
+    check("the guide can be dismissed", page.locator("#talk .guide").count() == 0)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.wait_for_selector('html[data-save="idle"]')
+    check("and stays dismissed", page.locator("#talk .guide").count() == 0)
+    context.close()
+
+
+TESTS = [test_shell, test_map_and_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
+         test_guide_and_suggestions]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

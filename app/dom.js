@@ -13,7 +13,7 @@ export function h(tag, attrs = {}, ...children) {
     else if (key === 'hidden' || key === 'disabled') el[key] = Boolean(value);
     else el.setAttribute(key, value === true ? '' : String(value));
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
@@ -22,7 +22,7 @@ export function h(tag, attrs = {}, ...children) {
 
 /** Replace everything inside `el` with the given children. */
 export function fill(el, ...children) {
-  el.replaceChildren(...children.flat().filter(c => c !== null && c !== undefined && c !== false)
+  el.replaceChildren(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false)
     .map(c => (c instanceof Node ? c : document.createTextNode(String(c)))));
   return el;
 }

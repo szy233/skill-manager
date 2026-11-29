@@ -6,6 +6,8 @@ import { renderBar, renderNotices, openDialog, closeDialog } from './chrome.js';
 import { readEntries } from './intake.js';
 import { entriesFromFiles, entriesFromDrop } from './files.js';
 import { connect, createSaver } from './persist.js';
+import { createComposer, addSuggestion } from './composer.js';
+import { guide, helpContent } from './guide.js';
 import { createMap } from './map.js';
 import { renderPanel } from './panel.js';
 import { h, fill } from './dom.js';
@@ -27,7 +29,7 @@ function reveal(id) {
 }
 const actions = {
   onSwitch: () => openSwitcher(),
-  onHelp() {},
+  onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
   focus: id => state.set({ focusId: id }),
   open: id => state.set({ openId: id }),
   close: () => state.set({ openId: null }),
@@ -71,9 +73,32 @@ searchBox.addEventListener('keydown', e => { if (e.key === 'Escape') { searchBox
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.get().openId && document.activeElement !== searchBox) actions.close(); });
 new ResizeObserver(() => map.resize()).observe(el('map-wrap'));
 
+// ---------- the talk zone: the guide on a first visit, then the suggestion box ----------
+const guideSlot = h('div', { class: 'guide-slot' });
+const composerRoot = h('div', { class: 'composer-root' });
+fill(el('talk'), guideSlot, composerRoot);
+let notedId = null;
+const composer = createComposer(composerRoot, {
+  onSend(text) {
+    const suggestions = addSuggestion(state.get().suggestions, text, new Date().toISOString());
+    notedId = suggestions[0].id;
+    state.set({ suggestions, guideDone: true });
+    persist();
+  },
+});
+composer.render([], null);
+
 // ---------- redraw on change ----------
 state.subscribe((next, prev) => {
   if (next.notices !== prev.notices) renderNotices(el('notices'), next.notices);
+  if (next.suggestions !== prev.suggestions) composer.render(next.suggestions, notedId);
+  if (next.guideDone !== prev.guideDone || next.source !== prev.source || next.ws !== prev.ws) {
+    fill(guideSlot, next.guideDone || !next.ws ? null : guide({
+      ready: next.source === 'example' ? T.guide.ready : [],
+      onPick: text => composer.setText(text),
+      onDone: () => { state.set({ guideDone: true }); persist(); },
+    }));
+  }
   if (!next.ws) return;
   if (next.ws !== prev.ws) {
     renderBar(el('bar'), next.ws, actions);
@@ -152,7 +177,7 @@ function askReplace(then) {
     h('p', {}, T.switcher.replaceBody(names)),
     h('div', { class: 'dialog-actions' },
       h('button', { type: 'button', class: 'quiet', id: 'cancel-replace', onclick: closeDialog }, T.switcher.cancel),
-      h('button', { type: 'button', id: 'confirm-replace', onclick: then }, T.switcher.confirm)),
+      h('button', { type: 'button', class: 'solid', id: 'confirm-replace', onclick: then }, T.switcher.confirm)),
   ] });
 }
 const replaceCarefully = (ws, source, notes) => {
@@ -169,8 +194,8 @@ function openSwitcher(problem = '') {
   openDialog({ title: T.switcher.title, content: [
     h('p', {}, T.switcher.how),
     h('div', { class: 'dialog-actions dialog-actions-start' },
-      h('button', { type: 'button', onclick: () => folder.click() }, T.switcher.pickFolder),
-      h('button', { type: 'button', onclick: () => file.click() }, T.switcher.pickFile),
+      h('button', { type: 'button', class: 'solid', onclick: () => folder.click() }, T.switcher.pickFolder),
+      h('button', { type: 'button', class: 'solid', onclick: () => file.click() }, T.switcher.pickFile),
       folder, file),
     h('p', { class: 'dialog-note' }, T.switcher.scope),
     status,

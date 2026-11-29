@@ -1,0 +1,77 @@
+// The suggestion box: one place to say, in plain words, what should change.
+// In this version a suggestion is only written down; the page says so and analyses nothing.
+
+import { h, fill } from './dom.js';
+import { T } from './text.js';
+
+export const MAX_SUGGESTION = 2000;
+
+/** { ok: true, text } with the text trimmed, or { ok: false, code: 'empty' | 'too_long', length? }. */
+export function checkSuggestion(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return { ok: false, code: 'empty' };
+  const length = [...text].length;                                 // characters as a person counts them
+  return length > MAX_SUGGESTION ? { ok: false, code: 'too_long', length } : { ok: true, text };
+}
+
+/** A new list with the suggestion on top. `at` is an ISO time. */
+export function addSuggestion(list, text, at) {
+  const taken = new Set(list.map(s => s.id));
+  let id;
+  do { id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); } while (taken.has(id));
+  return [{ id, text, at }, ...list];
+}
+
+const two = n => String(n).padStart(2, '0');
+function when(at) {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/**
+ * Build the box once; call render() when the list changes and setText() to fill the box.
+ * onSend(text) receives a checked, trimmed suggestion.
+ */
+export function createComposer(root, { onSend }) {
+  const box = h('textarea', { id: 'suggestion-box', rows: '4', placeholder: T.composer.placeholder, 'aria-label': T.composer.label, 'aria-describedby': 'composer-error' });
+  const problem = h('p', { class: 'composer-error', id: 'composer-error', role: 'alert' });
+  const send = h('button', { type: 'button', class: 'solid', id: 'send-suggestion', disabled: true }, T.composer.send);
+  const list = h('div', { class: 'suggestions' });
+
+  function check() {
+    const result = checkSuggestion(box.value);
+    send.disabled = !result.ok;
+    problem.textContent = result.code === 'too_long' ? T.composer.tooLong(result.length.toLocaleString('en-US')) : '';
+    return result;
+  }
+  function submit() {
+    const result = check();
+    if (!result.ok) return;
+    box.value = '';
+    check();
+    onSend(result.text);
+  }
+  box.addEventListener('input', check);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } });
+  send.addEventListener('click', submit);
+
+  fill(root,
+    h('div', { class: 'composer' }, box, problem,
+      h('div', { class: 'composer-foot' }, h('span', { class: 'composer-hint' }, T.composer.hint), send)),
+    list);
+
+  return {
+    setText(text) { box.value = text; check(); box.focus(); },
+    /** notedId: the suggestion written just now, which carries the note about what happens to it. */
+    render(suggestions, notedId) {
+      fill(list,
+        h('h3', {}, T.composer.listTitle),
+        suggestions.length
+          ? h('ul', {}, suggestions.map(s => h('li', { class: 'suggestion', dataset: { id: s.id } },
+              h('p', { class: 'suggestion-text' }, s.text),
+              h('time', { class: 'suggestion-when', datetime: s.at }, when(s.at)),
+              s.id === notedId ? h('p', { class: 'suggestion-note', role: 'status' }, T.composer.noted) : null)))
+          : h('p', { class: 'suggestions-empty' }, T.composer.empty));
+    },
+  };
+}

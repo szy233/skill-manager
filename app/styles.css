@@ -242,3 +242,50 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 }
 .drop-hint[hidden] { display: none; }
 .drop-hint p { margin: 0; font-size: 20px; font-weight: 600; background: var(--mark); color: var(--mark-ink); padding: 4px 12px; }
+
+/* ---------- the talk zone: guide, suggestion box, list ---------- */
+.guide { margin-bottom: var(--s5); }
+.guide h3, .suggestions h3, .dialog h4 { font: 600 13px/1.4 var(--ui); color: var(--ink-2); margin: 0 0 var(--s2); }
+.guide ol { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.guide li {
+  counter-increment: step; position: relative; padding: 0 0 var(--s3) 34px;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2);
+}
+.guide li::before {
+  content: counter(step); position: absolute; left: 0; top: -1px; width: 22px; height: 22px;
+  display: grid; place-items: center; border: 1px solid var(--ink); border-radius: 50%; font-size: 12px; font-weight: 600;
+}
+.guide li.now::before { background: var(--mark); color: var(--mark-ink); border-color: var(--mark-ink); }
+.guide li.now .guide-step { font-weight: 600; }
+.guide li.soon { color: var(--ink-2); }
+.guide li.soon::before { border-color: var(--rule); }
+.guide-soon { border-color: var(--rule); color: var(--ink-2); }
+.guide-ready { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin-top: var(--s1); }
+.guide-ready p { font-size: 13px; color: var(--ink-2); }
+.guide-ready .ready { white-space: normal; text-align: left; }
+#guide-done { font-size: 13px; color: var(--ink-2); }
+
+.composer textarea {
+  display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 96px; max-height: 40vh;
+  font: inherit; line-height: 1.6; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--ink); border-radius: 6px; padding: 10px 12px;
+}
+.composer textarea::placeholder { color: var(--ink-2); }
+.composer-error { color: var(--alarm); font-size: 13px; margin-top: var(--s1); }
+.composer-error:empty { display: none; }
+.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
+.composer-hint { color: var(--ink-2); font-size: 12px; }
+
+.suggestions { margin-top: var(--s5); }
+.suggestions ul { list-style: none; margin: 0; padding: 0; }
+.suggestion { padding: var(--s3) 0; border-top: 1px solid var(--rule); }
+.suggestion-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.suggestion-when { display: block; color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.suggestion-note { margin-top: var(--s2); font-size: 13px; padding-left: var(--s3); border-left: 3px solid var(--mark); }
+.suggestions-empty { color: var(--ink-2); font-size: 13px; }
+
+.dialog .guide { margin-bottom: var(--s4); }
+.dialog h4 { margin-top: var(--s4); }
+.help-list { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); }
+.help-list dt { font-weight: 600; white-space: nowrap; }
+.help-list dd { margin: 0; color: var(--ink-2); }
