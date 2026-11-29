@@ -18,7 +18,7 @@ function budget(bar, skillNames) {
 
 /**
  * Draw the top bar for a workspace.
- * actions: { onSwitch(), onHelp() }
+ * actions: { onSwitch(), onHelp(), onTidy() }
  */
 export function renderBar(bar, ws, actions) {
   const s = summary(ws);
@@ -30,6 +30,7 @@ export function renderBar(bar, ws, actions) {
         h('span', { class: 'bar-skill-size' }, T.units(skill.units))))),
     s.governed ? h('span', { class: 'tag', title: T.governedHint }, T.governed) : null,
     h('div', { class: 'bar-budgets' }, budgetBars(ws).map(b => budget(b, s.skills.map(x => x.name)))),
+    h('button', { type: 'button', class: 'quiet', id: 'tidy', title: T.shape.tidyHint.quiet, onclick: actions.onTidy }, T.shape.tidy),
     h('div', { class: 'bar-actions' },
       h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),
       h('button', { type: 'button', class: 'quiet', id: 'open-help', onclick: actions.onHelp }, T.help)));

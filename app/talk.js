@@ -69,7 +69,7 @@ export function createTalk(root, actions) {
         h('span', {}, T.talk.working), progressLine, h('button', { type: 'button', class: 'quiet', id: 'stop', onclick: actions.stop }, T.talk.stop));
       else if (!answered || view.stale) controls = h('div', { class: 'talk-start' },
         h('div', { class: 'talk-row' }, h('button', { type: 'button', class: 'solid', id: 'analyse', disabled: busy, onclick: actions.analyse }, view.stale ? T.talk.again : failed ? T.talk.retry : T.talk.analyse), tier),
-        busyLine, answered ? null : h('p', { class: 'talk-consent' }, T.talk.consent));
+        busyLine, answered ? null : h('p', { class: 'talk-consent' }, thread.kind === 'tidy' ? T.shape.tidyConsent : T.talk.consent));
       else controls = h('div', { class: 'talk-followup' },
         failed ? h('button', { type: 'button', class: 'solid', id: 'analyse', disabled: busy, onclick: actions.analyse }, T.talk.retry) : null,
         followup, h('div', { class: 'talk-row' }, tier, sendButton), busyLine);

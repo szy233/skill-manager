@@ -11,6 +11,10 @@ import { createTalk } from './talk.js';
 import { runTurn } from './analysis.js';
 import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf, decide, acceptAll } from './threads.js';
 import { review, impact } from './review.js';
+import { fromSignals, fromNoticed, reconcile, shown, tally } from './candidates.js';
+import { renderCandidates } from './shape.js';
+import { findSignals } from '../core/index.js';
+import { whereOf } from './viewmodel.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
 import { applyChangeSet, undo, validate } from '../core/index.js';
@@ -23,7 +27,8 @@ import { T } from './text.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
-  ws: null, source: 'example', suggestions: [], threads: [], guideDone: false,          // the session: what is saved
+  ws: null, source: 'example', suggestions: [], threads: [], candidates: [], guideDone: false,   // the session: what is saved
+  signals: null, shapeOpen: false,                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null,                              // what is on screen
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
 });
@@ -42,6 +47,7 @@ let marks = new Map();                                              // what the 
 let markedFor = null;                                               // the draft the map was last brought to
 const actions = {
   onSwitch: () => openSwitcher(),
+  onTidy: () => openTidy(),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
   focus: id => state.set({ focusId: id }),
   open(id) {
@@ -96,8 +102,9 @@ new ResizeObserver(() => map.resize()).observe(el('map-wrap'));
 // ---------- the talk zone: the guide, the suggestion box and list, or one suggestion's thread ----------
 const guideSlot = h('div', { class: 'guide-slot' });
 const composerRoot = h('div', { class: 'composer-root' });
+const candidatesRoot = h('section', { class: 'candidates', id: 'candidates', hidden: true, 'aria-label': 'AI 候选' });
 const threadRoot = h('section', { class: 'thread', id: 'thread', hidden: true, 'aria-label': T.talk.followup });
-fill(el('talk'), guideSlot, composerRoot, threadRoot);
+fill(el('talk'), guideSlot, composerRoot, candidatesRoot, threadRoot);
 
 const threadOf = (s, id) => s.threads.find(t => t.id === id) || null;
 const putThread = (threads, thread) => (threads.some(t => t.id === thread.id) ? threads.map(t => (t.id === thread.id ? thread : t)) : [thread, ...threads]);
@@ -146,7 +153,7 @@ async function runAnalysis(s, thread, text) {
   abortTurn = () => abort.abort();
   state.set({ threads: putThread(s.threads, thread), running: { threadId: thread.id } });
   talk.progress(0);
-  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, onProgress: p => { if (currentRun === run) talk.progress(p.chars); } });
+  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, signals: thread.kind === 'tidy' ? findSignals(s.ws) : undefined, onProgress: p => { if (currentRun === run) talk.progress(p.chars); } });
   if (currentRun !== run) return;                                    // the workspace was replaced, or a newer turn started
   currentRun = null;
   abortTurn = null;
@@ -155,7 +162,9 @@ async function runAnalysis(s, thread, text) {
   if (now.ws !== result.base) {
     state.set({ running: null, threads: putThread(now.threads, addAssistantTurn(thread, { text: '', at: new Date().toISOString(), error: 'outdated' })) });
   } else {
-    state.set({ running: null, ws: result.ws, threads: putThread(now.threads, result.thread) });
+    const today = new Date().toISOString().slice(0, 10);
+    const candidates = result.noticed.length ? reconcile(now.candidates, fromNoticed(result.ws, result.noticed, today), { ws: result.ws, today }) : now.candidates;
+    state.set({ running: null, ws: result.ws, threads: putThread(now.threads, result.thread), candidates });
   }
   persist();
 }
@@ -308,6 +317,57 @@ function focusOnMarks(csId) {
   state.set({ skillId, focusId: at.node.id, openId: null });
 }
 
+// ---------- the skill's shape: what code finds, the strip of findings, tidy ----------
+let signalsFor = null;                                              // the files the signals were computed for
+/** Look for duplicates, broken references and long units once the page has painted. Never calls Claude. */
+function scheduleSignals() {
+  const files = state.get().ws.files;
+  if (signalsFor === files) return;
+  signalsFor = files;
+  document.documentElement.dataset.signals = 'pending';
+  setTimeout(() => {
+    const s = state.get();
+    if (!s.ws || s.ws.files !== files) return;                      // the workspace moved on; a newer run is scheduled
+    const signals = findSignals(s.ws), today = new Date().toISOString().slice(0, 10);
+    // findings ride along with the next save; finding them is not by itself a change worth saving
+    state.set({ signals, candidates: reconcile(s.candidates, fromSignals(s.ws, signals, today), { ws: s.ws, today }) });
+    document.documentElement.dataset.signals = 'ready';
+  }, 0);
+}
+
+/** A thread that Claude starts on its own initiative: it sits in the suggestion list, tagged as AI's. */
+function openAiThread(text, kind, evidence) {
+  const s = state.get();
+  const suggestions = addSuggestion(s.suggestions, text, new Date().toISOString()).map((x, i) => (i === 0 ? { ...x, kind } : x));
+  const thread = newThread(suggestions[0], { kind, evidence });
+  state.set({ suggestions, threads: [thread, ...s.threads], threadId: thread.id });
+  persist();
+  return thread;
+}
+/** One tidy pass at a time: the open one, or a new one. Nothing is sent until 分析 is pressed. */
+function openTidy() {
+  const s = state.get();
+  const open = s.threads.find(t => t.kind === 'tidy' && t.state === 'open');
+  if (open) state.set({ threadId: open.id }); else openAiThread(T.shape.tidyText, 'tidy');
+}
+const candidateActions = {
+  toggle: () => state.set({ shapeOpen: !state.get().shapeOpen }),
+  reveal,
+  dismiss(id) {
+    state.set({ candidates: state.get().candidates.map(c => (c.id === id ? { ...c, state: 'dismissed' } : c)) });
+    persist();
+  },
+  /** Open a finding as a thread and ask Claude about it: this click is the one call it costs. */
+  take(id) {
+    const s = state.get(), c = s.candidates.find(x => x.id === id);
+    if (!c || s.running) return;
+    const thread = openAiThread(c.note, 'candidate', { type: c.evidence.type, units: c.evidence.units });
+    state.set({ candidates: state.get().candidates.map(x => (x.id === id ? { ...x, state: 'taken', threadId: thread.id } : x)) });
+    persist();
+    analyse(null);
+  },
+};
+
 /** Which of the guide's three steps the person is on. */
 function guideStep(s) {
   if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported' || t.exported)) return 2;
@@ -321,7 +381,7 @@ state.subscribe((next, prev) => {
   const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source'].some(k => next[k] !== prev[k]);
   if (talkChanged) {
     const statusOf = suggestion => { const t = next.threads.find(x => x.suggestionId === suggestion.id); return t ? threadStatus(t, next.ws) : 'new'; };
-    composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x) })));
+    composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x), ai: x.kind === 'tidy' || x.kind === 'candidate' })));
     const thread = threadOf(next, next.threadId);
     composerRoot.hidden = Boolean(thread);
     const { cs } = openDraft(next);
@@ -353,11 +413,12 @@ state.subscribe((next, prev) => {
           canUndo: !e.undone && inPlace[inPlace.length - 1] === e,
         })),
         skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip` })),
+        tally: tally(next.ws),
       }, changeActions);
     }
     fill(guideSlot, next.guideDone ? null : guide({
       step: guideStep(next),
-      ready: next.source === 'example' && !thread ? T.guide.ready : [],
+      ready: next.source === 'example' && !thread && next.ws.tree.children.some(n => n.name === 'reading-notes') ? T.guide.ready : [],
       onPick: text => composer.setText(text),
       onDone: () => { state.set({ guideDone: true }); persist(); },
     }));
@@ -367,6 +428,20 @@ state.subscribe((next, prev) => {
     const skills = next.ws.tree.children;
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
+  }
+  if (next.ws !== prev.ws) scheduleSignals();
+  if (['candidates', 'shapeOpen', 'threadId', 'running', 'ws', 'canCall'].some(k => next[k] !== prev[k])) {
+    const open = next.candidates.filter(c => c.state === 'open');
+    candidatesRoot.hidden = Boolean(next.threadId);
+    if (!next.threadId) renderCandidates(candidatesRoot, {
+      total: open.length, open: next.shapeOpen, busy: Boolean(next.running) || !next.canCall,
+      list: shown(next.candidates).map(c => ({ id: c.id, note: c.note, units: c.evidence.units.map(id => next.ws.byId.get(id)).filter(Boolean).map(n => ({ id: n.id, label: `${whereOf(next.ws, n)} · ${n.name}` })) })),
+    }, candidateActions);
+  }
+  if (next.signals !== prev.signals || next.ws !== prev.ws) {
+    const tidy = document.getElementById('tidy');
+    const marked = Boolean(next.signals && (next.signals.similar.length || next.signals.budgets.length));
+    if (tidy) { tidy.classList.toggle('marked', marked); tidy.title = T.shape.tidyHint[marked ? 'marked' : 'quiet']; }
   }
   const mapChanged = next.ws !== prev.ws || next.skillId !== prev.skillId || next.focusId !== prev.focusId || next.openId !== prev.openId || (talkChanged && drawer.parentElement !== (changesZone.isConnected ? changesZone : el('map-wrap')));
   if (!mapChanged || !next.skillId) return;
@@ -403,7 +478,7 @@ function dropNotice(match) {
 // ---------- keeping the session between visits ----------
 let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
 let changedWhileLoading = false, openedWhileLoading = false;
-const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads }; };
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates }; };
 /** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
 function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
@@ -435,7 +510,7 @@ function showLoadFailure(error) {
 /** A skill was opened while the saved copy was still being read: only the person can say which to keep. */
 function askWhichToKeep(saved) {
   const namesOf = ws => ws.tree.children.map(n => n.name).join('、');
-  const keepSaved = () => { closeDialog(); if (abortTurn) abortTurn(); currentRun = null; abortTurn = null; showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, threads: saved.threads || [], threadId: null, running: null, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
+  const keepSaved = () => { closeDialog(); if (abortTurn) abortTurn(); currentRun = null; abortTurn = null; showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, threads: saved.threads || [], candidates: saved.candidates || [], signals: null, threadId: null, running: null, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
   let chosen = false;
   openDialog({ title: T.store.whichTitle, onClose: () => { if (!chosen) { chosen = true; keepSaved(); } }, content: [   // closing without a choice keeps the saved work
     h('p', {}, T.store.whichBody(namesOf(saved.ws), namesOf(state.get().ws))),
@@ -451,7 +526,7 @@ function replaceWith(ws, source, notes) {
   closeDialog();
   if (abortTurn) abortTurn();                                          // a reply on its way belongs to the old workspace
   currentRun = null; abortTurn = null;
-  showWorkspace(ws, source, { suggestions: [], threads: [], threadId: null, running: null });
+  showWorkspace(ws, source, { suggestions: [], threads: [], candidates: [], signals: null, shapeOpen: false, threadId: null, running: null });
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
   if (!saver) { openedWhileLoading = true; return; }
@@ -475,6 +550,15 @@ const replaceCarefully = (ws, source, notes) => {
   if (hasWork) askReplace(put); else put();
 };
 
+const onExample = name => { const s = state.get(); return s.source === 'example' && s.ws.tree.children.some(n => n.name === name); };
+const onFirstExample = () => onExample('reading-notes'), onSecondExample = () => onExample('meeting-notes');
+/** The second example: a skill written the way skills grow, for trying 整理. */
+async function openRepetitive() {
+  let text;
+  try { text = await (await fetch('app/example-repetitive.json')).text(); replaceCarefully(importBundle(text), 'example', []); }
+  catch { const shown = document.querySelector('#dialog-root .dialog-error'); if (shown) shown.textContent = T.loadingFailed; }
+}
+
 function openSwitcher(problem = '') {
   const status = h('p', { class: 'dialog-error', role: 'alert' }, problem);
   const picker = (id, attrs) => h('input', { type: 'file', id, hidden: true, ...attrs,
@@ -490,9 +574,10 @@ function openSwitcher(problem = '') {
     h('p', { class: 'dialog-note' }, T.switcher.scope),
     status,
     h('div', { class: 'dialog-actions' },
-      state.get().source === 'own'
-        ? h('button', { type: 'button', class: 'quiet', id: 'back-to-example', onclick: () => replaceCarefully(importBundle(exampleText), 'example', []) }, T.switcher.backToExample)
-        : null,
+      onFirstExample() ? null
+        : h('button', { type: 'button', class: 'quiet', id: 'back-to-example', onclick: () => replaceCarefully(importBundle(exampleText), 'example', []) }, T.switcher.backToExample),
+      onSecondExample() ? null
+        : h('button', { type: 'button', class: 'quiet', id: 'open-repetitive', onclick: openRepetitive }, T.shape.openRepetitive),
       h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close)),
   ] });
 }
@@ -562,6 +647,7 @@ if (found.error) {
   showWorkspace(found.session.ws, found.session.source, {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
     threads: [...waited.threads, ...(found.session.threads || [])],
+    candidates: found.session.candidates || [], signals: null,
     running: null,
     guideDone: found.session.guideDone || waited.guideDone,
   });

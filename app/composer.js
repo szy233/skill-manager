@@ -72,6 +72,7 @@ export function createComposer(root, { onSend, onOpen }) {
                 h('span', { class: 'suggestion-text' }, s.text)),
               h('div', { class: 'suggestion-foot' },
                 h('time', { class: 'suggestion-when', datetime: s.at }, when(s.at)),
+                s.ai ? h('span', { class: 'tag suggestion-ai' }, T.shape.aiTag) : null,
                 h('span', { class: `tag suggestion-state state-${s.status}` }, T.talk.state[s.status])))))
           : h('p', { class: 'suggestions-empty' }, T.composer.empty));
     },

@@ -52,3 +52,7 @@ const governed = openWorkspace({ files: exampleFiles, today: '2026-01-01', confi
   landing: 'export', guarded: ['^reading-notes/references/limits\\.md$'],
   budgets: [{ key: 'rn', label: 'reading-notes', match: '^reading-notes/', cap: 876 }] } });
 await writeFile(new URL('governed.json', out), exportBundle(governed, { now: '2026-01-01T00:00:00Z', tool: 'test' }));
+
+// The repetitive example, to open in place of the first one.
+const { copyFile } = await import('node:fs/promises');
+await copyFile(new URL('../../app/example-repetitive.json', import.meta.url), new URL('repetitive.json', out));

@@ -125,6 +125,7 @@ export function renderChanges(body, view, actions) {
         h('div', { class: 'take-row' }, view.skills.map(s => h('button', { type: 'button', class: 'quiet download-skill', dataset: { skill: s.id }, onclick: () => actions.download(s.id) }, T.changes.download(s.file)))),
         h('p', { class: 'land-note' }, T.changes.takeNote)) : null,
       h('section', { class: 'history' }, h('h3', {}, T.changes.historyTitle),
+        view.tally ? h('p', { class: 'history-tally' }, T.changes.tally(view.tally.human.landed, view.tally.ai.landed)) : null,
         h('ol', {}, view.history.map(e => h('li', { class: 'history-entry', dataset: { entry: e.id, undone: String(Boolean(e.undone)) } },
           h('p', { class: 'history-what' }, e.suggestion || T.changes.noSuggestion),
           h('p', { class: 'history-meta' }, T.changes.entry(e.date, e.count), e.undone ? h('span', { class: 'tag' }, T.changes.undone(e.undone)) : null,

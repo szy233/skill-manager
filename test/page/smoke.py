@@ -1092,8 +1092,96 @@ def test_rules_on_cards(browser):
     context.close()
 
 
+def test_candidates_and_tidy(browser):
+    M = "meeting-notes.skill/"
+    count = lambda page: page.locator("#candidates-toggle").inner_text()
+    context, page = scripted(browser, "CANDIDATE_24H", "TIDY", example="repetitive.json")
+    page.wait_for_selector('html[data-signals="ready"]')
+    check("code finds what can be tidied without calling Claude", page.evaluate("window.__sampleCalls") == 0 and "6 处" in count(page), count(page))
+    check("the strip starts closed", page.locator("#candidates .candidate").count() == 0)
+    page.locator("#candidates-toggle").click()
+    cards = page.locator("#candidates .candidate")
+    check("opened, it shows at most three, each with a sentence and its units", cards.count() == 3 and "相同" in cards.first.inner_text() and cards.first.locator(".candidate-unit").count() >= 2)
+    cards.first.locator(".candidate-unit").first.click()
+    page.wait_for_selector("#drawer:not([hidden])")
+    check("a unit of a finding can be looked at on the map", "one page" in page.locator("#drawer").inner_text())
+    page.keyboard.press("Escape")
+    first_id = cards.first.get_attribute("data-id")
+    cards.first.locator(".candidate-dismiss").click()
+    check("turning one down removes it and brings up the next", page.locator(f'#candidates .candidate[data-id="{first_id}"]').count() == 0 and cards.count() == 3 and "5 处" in count(page))
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector('html[data-signals="ready"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    check("and it stays away after a reload", "5 处" in count(page))
+
+    page.locator("#candidates-toggle").click()
+    page.locator(f'#candidates .candidate[data-units*="{M}steps#7"] .candidate-open').click()
+    page.wait_for_selector("#zone-changes .op-card")
+    sent = page.evaluate("window.__sampleInputs[0][0].content")
+    check("looking at one finding is exactly one call, about that finding, under the AI rules", page.evaluate("window.__sampleCalls") == 1 and "THE FINDING" in sent and f"{M}steps#7, {M}after-the-meeting#2" in sent and "on your own initiative" in sent)
+    check("its list is marked as proposed by AI", "AI 提的" in page.locator("#zone-changes .changes-source").inner_text())
+    page.locator("#zone-changes .op-card .accept").click()
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("the history counts what came from AI", "AI 提的：落地 1 处" in page.locator("#zone-changes .history").inner_text())
+    page.locator("#thread-back").click()
+    check("a finding that was settled is gone", "4 处" in count(page), count(page))
+    check("and its thread is in the list, tagged as AI's", page.locator("#talk .suggestion .suggestion-ai").count() == 1)
+
+    tidy = page.locator("#tidy")
+    check("整理 is marked when there is something to tidy", "marked" in (tidy.get_attribute("class") or ""))
+    tidy.click()
+    page.wait_for_selector("#thread .talk-consent")
+    check("a tidy pass says what it will send before it starts", page.evaluate("window.__sampleCalls") == 1 and "用量" in page.locator("#thread .talk-consent").inner_text())
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op4"]')
+    sent = page.evaluate("window.__sampleInputs[1][0].content")
+    check("the tidy call carries what code found", "SIGNALS FROM THE PAGE" in sent and "templates.md" in sent)
+    statuses = page.locator("#zone-changes .op-card").evaluate_all("els => els.map(e => e.dataset.status)")
+    check("its merge and retires may be accepted; its add is refused", statuses == ["ok", "ok", "ok", "void"] and "不能新增" in page.locator('#zone-changes .op-card[data-op="op4"]').inner_text(), str(statuses))
+    tidy_again = page.locator("#tidy")
+    page.locator("#thread-back").click()
+    tidy_again.click()
+    check("there is one tidy pass at a time", page.locator("#thread .turn-claude").count() == 1 and page.evaluate("window.__sampleCalls") == 2)
+    context.close()
+
+    # what Claude noticed in passing becomes a candidate
+    context, page = scripted(browser, "WITH_ASIDES", example="repetitive.json")
+    page.wait_for_selector('html[data-signals="ready"]')
+    start_thread(page, text="把第 4 步写短")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#thread-back").click()
+    check("two things noticed in passing join the findings; the invented one does not", "8 处" in count(page), count(page))
+    context.close()
+
+    # the first example has nothing to tidy; the second can be opened from the switcher
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector('html[data-signals="ready"]')
+    check("a clean skill shows no strip and an unmarked 整理", page.locator("#candidates-toggle").count() == 0 and "marked" not in (page.locator("#tidy").get_attribute("class") or ""))
+    context.route("**/app/example-repetitive.json", lambda route: route.fulfill(path=str(ROOT / "app/example-repetitive.json"), content_type="application/json"))
+    page.locator("#switch-skill").click()
+    page.locator("#open-repetitive").click()
+    page.wait_for_selector('#bar [data-skill="meeting-notes"]')
+    page.wait_for_selector("#candidates-toggle")
+    check("the second example opens from the switcher, with its findings and without the first one's ready suggestions", "6 处" in count(page) and page.locator("#talk .ready").count() == 0)
+    page.locator("#switch-skill").click()
+    check("and the first example is one click back", page.locator("#back-to-example").count() == 1)
+    context.close()
+
+    context = new_context(browser, example="big.json")
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    ready = page.evaluate("performance.getEntriesByName('map-ready')[0].startTime")
+    page.wait_for_selector('html[data-signals="ready"]', timeout=3000)
+    check("5,000 units: the map comes first, the findings within three seconds", ready < 1000, f"{ready:.0f} ms")
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)
