@@ -87,6 +87,8 @@ async function show(args) {
     walk(skill, n => { if (isUnit(n) && n.layer !== 'record') { units++; if (n.layer === 'protected') fixed++; else if (n.guarded) guarded++; } });
     out(`- ${one(skill.name, 80)}: ${units} units${fixed ? `, ${fixed} PROTECTED` : ''}${guarded ? `, ${guarded} GUARDED` : ''}`);
   }
+  const { relationsBlock } = await load('app/prompt.js');
+  for (const line of relationsBlock(ws).split('\n').filter(Boolean)) out(one(line, 300));
   out('  PROTECTED units: propose nothing on them; name them under "blocked" with the reason.');
   out('  GUARDED units hold numbers and thresholds: you may propose an op on one, its "why" must say the owner has to approve it, and it waits for the owner.');
   out('');
@@ -180,12 +182,18 @@ async function judge(ws, handoff, path) {
   if (!cs.ops.length) lines.push('The reply has no ops' + (Array.isArray(reply.ask) && reply.ask.length ? ': it asks the owner a question, which is fine.' : '.'));
   cs.ops.forEach((op, i) => {
     const v = verdict.ops[i];
-    const named = ['target', 'into', 'parent', 'from', 'to'].filter(k => op[k]).map(k => `${k}=${one(op[k], 120)}`).join(' ');
+    // A new file is shown with its units: which of them repeat a unit that is there already.
+    const units = op.op === 'add_file' && v.status !== 'void' ? core.newFileUnits(ws, op, cs) : null;
+    const repeats = units ? units.filter(u => u.near.length && !u.kept) : [];
+    const named = units ? `${one(op.path, 120)} — ${units.length} units, ${repeats.length} ${repeats.length === 1 ? 'repeats' : 'repeat'} what is there`
+      : op.op === 'add_file' ? one(op.path || '(no path)', 120)
+      : ['target', 'into', 'parent', 'from', 'to'].filter(k => op[k]).map(k => `${k}=${one(op[k], 120)}`).join(' ');
     const found = v.status === 'ok' ? 'ok'
       : v.status === 'held' ? `held for the owner (${v.issues.map(x => x.code).join(', ')}): the owner decides; this is not a mistake in your reply`
       : `${v.status}: ${v.issues.map(x => x.code).join(', ')}`;
     lines.push(`${op.id} ${one(op.op, 20)} ${named} — ${found}`);
     if (v.status === 'void') { problems++; for (const x of v.issues) if (x.detail || x.message) lines.push(`  ${x.code}: ${one(x.detail || x.message, 300)}`); }
+    for (const u of repeats) lines.push(`  duplicate: "${one(u.text, 70)}" ≈ ${one(u.near[0].id, 120)} (${Math.round(u.near[0].ratio * 100)}%) — make it a reference to that unit, or drop it`);
   });
   lines.push('');
   lines.push('SIZE, if every op above that is ok lands:');

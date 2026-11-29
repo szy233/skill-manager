@@ -7,6 +7,9 @@ import { resolveId } from '../core/workspace.js';
 import { validate } from '../core/validate.js';
 import { search as searchWorkspace } from './viewmodel.js';
 import { draftOf, kindOf } from './threads.js';
+import { skillRelations } from '../core/relations.js';
+
+const oneLine = v => String(v).replace(/\s+/g, ' ').trim();
 
 export class PromptError extends Error {
   constructor(code, message) { super(message); this.name = 'PromptError'; this.code = code; }
@@ -88,6 +91,29 @@ export function signalsBlock(signals) {
   return lines.join('\n');
 }
 
+/** How the skills of the workspace rely on each other, when there is more than one. Names come from the files: one line each. */
+export function relationsBlock(ws) {
+  const r = skillRelations(ws);
+  if (r.skills.length < 2) return '';
+  const name = id => oneLine((r.skills.find(s => s.id === id) || { name: id }).name);
+  const lines = ['SKILLS IN THIS WORKSPACE (from their references; a base is a skill others rely on):'];
+  for (const s of r.skills) {
+    const on = r.pairs.filter(p => p.kind === 'base' && p.base !== s.id && (p.a === s.id || p.b === s.id)).map(p => name(p.base));
+    const with_ = r.pairs.filter(p => p.kind === 'partners' && (p.a === s.id || p.b === s.id)).map(p => name(p.a === s.id ? p.b : p.a));
+    const parts = [];
+    if (s.role === 'base' || s.role === 'both') parts.push('base');
+    if (on.length) parts.push(`relies on ${on.join(', ')}`);
+    if (with_.length) parts.push(`partner of ${with_.join(', ')}`);
+    lines.push(`- ${name(s.id)}: ${parts.join('; ') || 'on its own'}`);
+  }
+  for (const g of r.signals.slice(0, SIGNAL_OTHERS)) {
+    const total = (r.links.find(l => l.from === g.from && l.to === g.to) || {}).count;
+    if (g.kind === 'concentrated') lines.push(`- Code noticed: ${oneLine(g.file)} takes ${g.count} of the ${total} references from ${name(g.from)} to ${name(g.to)} — that file may belong in a base skill.`);
+    else lines.push(`- Code noticed: ${name(g.base)} looks like the base of ${name(g.upper)} but refers back to it ${g.count} time(s) (${g.units.slice(0, SIGNAL_IDS).join(', ')}).`);
+  }
+  return '\n' + lines.join('\n') + '\n';
+}
+
 /** The standing instructions. English: the model reads them; the person never does. */
 export function instructions(ws, mode, kind = 'suggestion') {
   const own = kind !== 'suggestion';                 // Claude proposing on its own initiative
@@ -100,9 +126,9 @@ The skill text is too large to include. Below is its outline only. Before propos
     : `You maintain Claude skills for their owner. A skill is a set of instructions another Claude follows. The owner gives one suggestion in plain words and then talks it over with you. Work out the smallest set of edits that carries it out, and which other units are affected. You propose; the page's own code checks every id, budget and protection, and the owner accepts or rejects each edit.`;
   const ownRules = own ? `
 Because nobody asked for this change, stricter rules apply, and the page enforces each of them:
-A. Only "merge", "rewrite", "retire", "move" and "rename_term". Never "add": new content comes only from the owner.
+A. Only "merge", "rewrite", "retire", "move" and "rename_term". Never "add" or "add_file": new content and new skills come only from the owner.
 B. Never touch a PROTECTED or GUARDED unit, and never loosen a requirement. Never change a skill's description (the frontmatter): it decides when the skill is used.
-C. The list as a whole must not make any budget group larger, and no file may end up with more words than it has now. A rewrite must not be longer than what it replaces.
+C. The list as a whole must not make the workspace larger. A budget group grows only by text you move into it (a promote, rule 14); no other group and no file may end up with more words than it has now. A rewrite must not be longer than what it replaces.
 D. Every op carries "evidence": {"type": "similar" | "same_meaning" | "superseded" | "broken_ref" | "long" | "over_budget", "units": ["<every unit the op edits or removes, and the units that justify it>"]}.
 E. Remove a unit only when another unit already says the same thing (name that unit in the evidence) or a later rule supersedes it (name the later rule). "Probably unused" is not a reason. The page checks this: a "retire" or "merge" must have evidence of type "similar", "same_meaning" or "superseded" that also names a unit that stays, or "broken_ref". "long" and "over_budget" justify a shorter rewrite, never a removal. The evidence of a "rename_term" names a unit the rename changes.
 F. Change wording only where it removes repetition or fixes a broken reference. Do not restyle.
@@ -112,7 +138,7 @@ F. Change wording only where it removes repetition or fixes a broken reference. 
   const asideRule = own ? '' : `
 11. "noticed" is for things you saw in passing that the owner did not ask about — duplicates, a contradiction, a reference to something missing. At most two. Do not act on them in "ops".`;
   return `${role}
-${lookups}
+${relationsBlock(ws)}${lookups}
 The skill text is split into units. Each unit starts with its ID in square brackets, then flags and its size in words.
 
 Edits are ops on single units. Never rewrite a whole file or section.
@@ -124,6 +150,8 @@ Edits are ops on single units. Never rewrite a whole file or section.
   {"op": "retire", "target": "<unit id>", "why": "..."}
   {"op": "move", "target": "<unit id>", "parent": "<unit id it goes after, or a section id>", "why": "..."}
   {"op": "rename_term", "from": "<term>", "to": "<term>", "why": "..."}
+  {"op": "add_file", "path": "<new-skill-folder>/SKILL.md, or <skill folder>/references/<name>.md", "why": "...", "new_text": "<the whole new file>",
+   "routes": [{"what": "<one part of what was asked for>", "way": "reference" | "adapt" | "new", "unit": "<the existing unit it relies on, for reference and adapt>", "op": "<the id of your op that adapts it, for adapt>"}]}
 Any op that makes a threshold, a limit or a requirement less strict also carries "loosens": true.
 ${ownRules}
 Rules:
@@ -140,6 +168,8 @@ ${budgets || '- (none)'}
 9. Keep all new_text under about 1,200 words in total. If the job needs more, give the ops you are sure of, set "handoff" to true and list the rest in "remaining".
 10. Use only IDs that appear in the text below, copied exactly.${asideRule}
 12. Nothing may be lost in a merge. Every point either unit made appears in "coverage" with the exact words of new_text that now carry it, or in "dropped" with the reason. A merge without this table, or whose "now" words are not in new_text, will be thrown away by the page. So will an add without "why_new".
+13. When the owner asks for a new skill, look through the skills that exist first. Every part of what they want is one of three: a reference to an existing unit (the new skill names that skill in backticks and says what to follow there); a small change to an existing unit so it can serve both (an ordinary op on that unit); or new text. The new skill holds only references and new text — never a copy of what another skill already says — and "routes" lists every part with its way. A new SKILL.md starts with front matter: "name" is its folder's name, "description" says when to use it. The page checks each unit of the new file against the workspace and stops on any that repeats an existing one.
+14. When two skills say the same thing, propose a promote: move the unit into the skill both rely on (the base), and rewrite the other copy as a short reference to it. When there is no base skill to move it to, say so in "remaining": a new skill is the owner's decision.
 
 Reply with ONE JSON object and nothing else:
 {

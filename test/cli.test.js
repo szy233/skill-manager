@@ -320,3 +320,20 @@ test('review: a reader that stops early (| head) ends the run quietly', () => {
   assert.equal(r.stderr, '');
   assert.equal(r.stdout.trim().split('\n').length, 2);
 });
+
+// ---- P6 ----
+test('P6: check shows a new file with its units and stops on a unit that repeats an existing one', () => {
+  const { dir, file } = setup();
+  const ws = example();
+  const rule = [...ws.byId.values()].find(n => n.kind === 'rule' && (n.words || 0) >= 8 && n.file === 'reading-notes/SKILL.md');
+  const skill = body => `---\nname: paper-notes\ndescription: Notes on papers.\n---\n# Paper notes\n\n## Steps\n\n1. Follow \`reading-notes\` for the parts every note has.\n${body}`;
+  const dup = reply(dir, 'dup.json', { say: 'x', ops: [{ op: 'add_file', path: 'paper-notes/SKILL.md', new_text: skill(`2. ${rule.text.replace(/^\d+\.\s*/, '')}\n3. Write down the dataset and the metric.\n`), why: 'a new skill' }] });
+  const r = run(CLI, ['check', file, dup], dir);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /op1 add_file paper-notes\/SKILL\.md — \d+ units, 1 repeats? what is there/);
+  assert.match(r.out, new RegExp(`duplicate: .* ≈ ${rule.id.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} \\(\\d+%\\)`));
+  const clean = reply(dir, 'clean.json', { say: 'x', ops: [{ op: 'add_file', path: 'paper-notes/SKILL.md', new_text: skill('2. Write down the dataset and the metric.\n'), why: 'a new skill' }] });
+  const ok = run(CLI, ['check', file, clean], dir);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /CAN LAND/);
+});

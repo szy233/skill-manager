@@ -250,3 +250,31 @@ test('review fix: AI threads are told the description is off limits and what rem
   }
   assert.doesNotMatch(instructions(ws, 'full', 'suggestion'), /Never change a skill's description/);
 });
+
+// ---- P6: skill 之间 ----
+const family = () => openWorkspace({ files: new Map([
+  ['basics/SKILL.md', '---\nname: basics\ndescription: d\n---\n# Basics\n\n1. Date every note at the top.\n'],
+  ['alpha/SKILL.md', '---\nname: alpha\ndescription: d\n---\n# Alpha\n\n1. Follow `basics`.\n' + Array.from({ length: 6 }, (_, i) => `${i + 2}. Use the limit in \`../basics/references/limits.md\` for case ${i}.`).join('\n') + '\n'],
+  ['basics/references/limits.md', '# Limits\n\n- Five items.\n'],
+]), today: '2026-01-01' });
+
+test('P6: Claude is told how to make a new file, to build a new skill from what exists, and how to promote', () => {
+  const text = instructions(demo(), 'full');
+  assert.match(text, /\{"op": "add_file", "path": /);
+  assert.match(text, /"routes": \[\{"what": /);
+  assert.match(text, /new skill[^\n]*look through the skills that exist first/i);
+  assert.match(text, /reference to an existing unit[^\n]*small change[^\n]*new text/i);
+  assert.match(text, /promote/i);
+  const own = instructions(demo(), 'full', 'tidy');
+  assert.match(own, /Never "add" or "add_file"/);
+  assert.match(own, /grows only by text you move into it/);
+});
+
+test('P6: with several skills, Claude is told how they relate and what code noticed between them', () => {
+  const text = instructions(family(), 'full');
+  assert.match(text, /SKILLS IN THIS WORKSPACE/);
+  assert.match(text, /- basics: base/);
+  assert.match(text, /- alpha: relies on basics/);
+  assert.match(text, /basics\/references\/limits\.md[^\n]*6 of the 7 references from alpha/);
+  assert.doesNotMatch(instructions(demo(), 'full'), /SKILLS IN THIS WORKSPACE/, 'one skill: no such block');
+});
