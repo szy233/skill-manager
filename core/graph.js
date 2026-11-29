@@ -19,11 +19,11 @@ export function walk(node, fn, parent = null) {
   for (const c of node.children || []) walk(c, fn, node);
 }
 
-/** The folders that hold a SKILL.md, sorted. */
+/** The folders that hold a SKILL.md, sorted. A skill folder inside another skill's folder is part of the outer skill. */
 export function skillDirs(files) {
   const dirs = [];
   for (const path of files.keys()) if (path.endsWith('/SKILL.md')) dirs.push(path.slice(0, -'/SKILL.md'.length));
-  return dirs.sort();
+  return dirs.filter(d => !dirs.some(outer => d.startsWith(outer + '/'))).sort();
 }
 
 /** The skill folder a path belongs to: the deepest one that contains it. */

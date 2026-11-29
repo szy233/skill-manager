@@ -11,6 +11,8 @@ const STATUSES = ['draft', 'landed', 'exported', 'discarded'];
 const OP_STRINGS = ['target', 'into', 'parent', 'from', 'to', 'new_text', 'why_new'];
 
 /** The JSON object that starts at text[start], or undefined when none parses from there. */
+const CUT = Symbol('cut off');
+/** The object that starts at `start`: parsed, undefined when that span is not JSON, CUT when it never closes. */
 function objectAt(text, start) {
   let depth = 0, inString = false, escaped = false;
   for (let i = start; i < text.length; i++) {
@@ -25,7 +27,7 @@ function objectAt(text, start) {
       try { return JSON.parse(text.slice(start, i + 1)); } catch { return undefined; }
     }
   }
-  return undefined;
+  return CUT;
 }
 
 /** The first JSON object in a model's reply. Code fences, prose and stray braces around it are ignored. */
@@ -33,6 +35,8 @@ export function parseModelReply(text) {
   if (typeof text !== 'string') throw new ReplyError('the reply is not text');
   for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
     const found = objectAt(text, start);
+    // An object that never closes was cut off: what lies inside it is a fragment, not the reply.
+    if (found === CUT) throw new ReplyError('the reply is cut off: its JSON object never closes');
     if (found !== undefined && found !== null && typeof found === 'object') return found;
   }
   throw new ReplyError('the reply holds no JSON object that parses');

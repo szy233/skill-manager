@@ -40,8 +40,21 @@ export function exportBundle(ws, { now, tool } = {}) {
   }, null, 1);
 }
 
-/** Open a bundle as a workspace. Fields this version does not know are ignored. */
-export function importBundle(text, { today } = {}) {
+const MAX_BYTES = 20_000_000;
+const isText = v => typeof v === 'string' && v.length > 0;
+/** A file map as a history entry holds it: path → text, or null for a file that was not there. */
+const isFileMap = v => isObject(v) && Object.entries(v).every(([path, text]) => isSafePath(path) && (typeof text === 'string' || text === null));
+/** A landing as the page and the tools read it; anything else in a bundle's history is not one. */
+const isEntry = e => isText(e.id) && isText(e.changeSet) && Array.isArray(e.applied) && e.applied.every(isText) && isFileMap(e.before) && isFileMap(e.after);
+const isTrash = t => isText(t.sid) && isText(t.path) && isText(t.text);
+
+/**
+ * Open a bundle as a workspace. Fields this version does not know are ignored; history entries and
+ * trash items of the wrong shape are dropped; a landing is credited to AI only if the file says "ai".
+ */
+export function importBundle(text, { today, maxBytes = MAX_BYTES } = {}) {
+  if (typeof text !== 'string') throw new BundleError('this is not a bundle: it is not text');
+  if (text.length > maxBytes) throw new BundleError(`this file is too large to be a bundle (${text.length} characters; the limit is ${maxBytes})`);
   let b;
   try { b = JSON.parse(text); } catch { throw new BundleError('this is not a bundle: it is not JSON'); }
   if (!b || b.format !== BUNDLE_FORMAT) throw new BundleError(`this is not a bundle this version can read (format: ${b && b.format})`);
@@ -59,7 +72,9 @@ export function importBundle(text, { today } = {}) {
   try {
     return openWorkspace({
       files, config: b.config || undefined, registry: b.registry || undefined, today,
-      changeSets: list(b.changeSets).map(reviveChangeSet), history: list(b.history), trash: list(b.trash),
+      changeSets: list(b.changeSets).map(reviveChangeSet),
+      history: list(b.history).filter(isEntry).map(e => ({ ...e, source: e.source === 'ai' ? 'ai' : 'human' })),
+      trash: list(b.trash).filter(isTrash),
     });
   } catch (e) {
     if (e && e.name === 'ConfigError') throw new BundleError(`the bundle's config is damaged: ${e.message}`);

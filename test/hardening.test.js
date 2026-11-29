@@ -193,3 +193,74 @@ test('a byte-order mark does not hide the title', () => {
   const { node } = parseFile({ path: 'x/n.md', text: '﻿# Title\n\n- a\n', base: 'x:n' });
   assert.deepEqual([node.title, node.children.length], ['Title', 1]);
 });
+
+// ---- P5: what crosses a boundary (a bundle from someone else, a reply read outside the page) ----
+test('P5: a bundle past the size limit is refused before parsing', () => {
+  const text = exportBundle(demo(), { now: '2026-01-01T00:00:00Z' });
+  assert.throws(() => importBundle(text, { maxBytes: 100 }), e => e instanceof BundleError && /too large/.test(e.message));
+  assert.throws(() => importBundle('x'.repeat(20_000_001)), e => e instanceof BundleError && /too large/.test(e.message));
+  assert.equal(importBundle(text).files.size, demo().files.size);
+});
+
+test('P5: history and trash of the wrong shape are dropped, and the count line does not throw', async () => {
+  const { tally } = await import('../app/candidates.js');
+  const landed = landAll({ ...demo(), changeSets: [stampChangeSet(demo(), csOf([rw('d.skill/steps#2', '2. Brief.')], 'c1'))] }, 'c1', { entryId: 'h1' });
+  const b = JSON.parse(exportBundle(landed, { now: '2026-01-01T00:00:00Z' }));
+  const good = b.history[0];
+  b.history = [good, { id: 'h2' }, { ...good, id: 'h3', applied: 'all' }, { ...good, id: 'h4', before: null }, { ...good, id: 'h5', after: { [S]: 7 } }, { ...good, id: 5 }, { ...good, id: 'h6', changeSet: null }, 'x', null];
+  b.trash = [{ sid: 'a#1', path: S, text: 'gone' }, { sid: 7, path: S, text: 'x' }, { sid: 'a#2', path: S }, { sid: 'a#3', text: 'x' }, null];
+  const ws = importBundle(JSON.stringify(b));
+  assert.deepEqual(ws.history.map(e => e.id), ['h1']);
+  assert.deepEqual(ws.trash.map(t => t.sid), ['a#1']);
+  assert.doesNotThrow(() => tally(ws));
+  // who a landing is credited to is "ai" only when the file says exactly that
+  b.history = [{ ...good, source: 'AI' }, { ...good, id: 'h9', source: { x: 1 } }, { ...good, id: 'h10', source: 'ai' }];
+  assert.deepEqual(importBundle(JSON.stringify(b)).history.map(e => e.source), ['human', 'human', 'ai']);
+});
+
+test('P5: patterns that can hang a regex are refused, ordinary ones pass', async () => {
+  const { normalizeConfig, ConfigError } = await import('../core/config.js');
+  const withGuard = p => () => normalizeConfig({ guarded: [p] });
+  for (const p of ['(a+)+$', '(a*)*b', '(a|aa)+$', '((ab)+c)*', '(?:x+)+y', '(\\d+)*z', '(a{1,9}){1,9}b', 'x'.repeat(201)]) {
+    assert.throws(withGuard(p), e => e instanceof ConfigError, p);
+  }
+  for (const p of ['^x/references/params\\.md$', '\\binvariant\\s+(\\d)', '^loop/(references/|CHANGELOG)', '^a/SKILL\\.md$', '(abc)+', '(a|b)+', '\\(a+\\)+', '[(a+)]+', 'a+b*c?', '(?<![A-Za-z0-9_])term(?![A-Za-z0-9_])', '^(?:docs|notes)/.+\\.md$']) {
+    assert.doesNotThrow(withGuard(p), p);
+  }
+  assert.throws(() => normalizeConfig({ guarded: Array.from({ length: 51 }, (_, i) => `^f${i}$`) }), e => e instanceof ConfigError);
+  assert.throws(() => normalizeConfig({ budgets: [{ key: 'k', cap: 10, match: '(a+)+' }] }), e => e instanceof ConfigError);
+  assert.throws(() => normalizeConfig({ refRules: [{ pattern: '(.*)*', type: 'read' }] }), e => e instanceof ConfigError);
+  // and through a bundle: a damaged config, said as such, quickly
+  const b = JSON.parse(exportBundle(demo(), { now: '2026-01-01T00:00:00Z' }));
+  b.config.guarded = ['(a+)+$'];
+  const started = performance.now();
+  assert.throws(() => importBundle(JSON.stringify(b)), e => e instanceof BundleError && /config/.test(e.message));
+  assert.ok(performance.now() - started < 1000);
+});
+
+test('P5: a reply cut off inside its outer object is not read as its first inner object', () => {
+  const whole = '{"say":"ok","ops":[{"op":"retire","target":"a#1"}]}';
+  assert.deepEqual(parseModelReply(`Here it is:\n${whole}\nDone.`), JSON.parse(whole));
+  assert.deepEqual(parseModelReply('```json\n' + whole + '\n```'), JSON.parse(whole));
+  assert.throws(() => parseModelReply('{"say":"ok","ops":[{"op":"retire","target":"a#1"},{"op":"rewr'), e => e.name === 'ReplyError');
+  assert.throws(() => parseModelReply('{"say":"cut","check":[{"id":"a#1","why":"x"}],"ops":['), e => e.name === 'ReplyError');
+  // prose with a stray brace before the real object is still fine
+  assert.deepEqual(parseModelReply(`A set {x} in prose. ${whole}`), JSON.parse(whole));
+});
+
+test('P5: a skill folder inside a skill is one skill', () => {
+  const files = new Map([
+    ['outer/SKILL.md', '---\nname: outer\ndescription: Outer.\n---\n# Outer\n\n- First outer rule here.\n'],
+    ['outer/examples/inner/SKILL.md', '---\nname: inner\ndescription: Inner.\n---\n# Inner\n\n- An example rule inside.\n'],
+    ['outer/examples/inner/notes.md', '# Notes\n\n- A note in the example.\n'],
+    ['other/SKILL.md', '---\nname: other\ndescription: Other.\n---\n# Other\n\n- Another skill entirely.\n'],
+  ]);
+  const ws = openWorkspace({ files, today: '2026-01-01' });
+  assert.deepEqual(ws.tree.children.map(s => s.name), ['other', 'outer']);
+  const outer = ws.tree.children[1];
+  const inOuter = [...ws.byId.values()].filter(n => n.file && n.file.startsWith('outer/'));
+  assert.ok(inOuter.some(n => n.file === 'outer/examples/inner/SKILL.md' && n.text && n.text.includes('An example rule inside')));
+  assert.ok(inOuter.some(n => n.file === 'outer/examples/inner/notes.md'));
+  assert.equal(ws.budgets.length, 2);
+  assert.ok(outer.children.length >= 2);
+});
