@@ -1,6 +1,6 @@
 {
   "name": "skill-manager",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "See a Claude skill as a structure, suggest a change in plain words, and land it unit by unit.",
   "type": "module",
   "private": true,

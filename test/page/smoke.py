@@ -1549,6 +1549,8 @@ def test_help_covers_tidy(browser):
     page.locator("#open-help").click()
     text = page.locator("#dialog-root .dialog").inner_text()
     check("help explains tidy, findings, the cap and the trash", all(w in text for w in ["整理", "AI 发现", "体量上限", "回收站"]), text[-400:])
+    check("help explains the conversation entry: when to use it, what the file holds, where landing happens",
+          all(w in text for w in ["交给对话", "配套 skill", "导入对话的回答"]) and "落地仍然在这个页面" in text, text[-500:])
     context.close()
 
 

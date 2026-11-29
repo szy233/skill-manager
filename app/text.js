@@ -70,6 +70,12 @@ export const T = {
       ['体量上限', '点顶栏的体量可以改上限。超过上限以后，新增内容要和删减一起采纳才能落地。'],
       ['回收站', '落地时删掉或合并掉的内容都在「改动」的历史下面，可以恢复成一份待审阅的清单。'],
     ],
+    talkTitle: '拿到对话里去做',
+    talkOut: [
+      ['交给对话', '每条你自己提的建议都可以交给任何一个 Claude 对话去分析：建议太大、想多聊几轮、或者这个页面不能调用 Claude 的时候用它。页面导出一个文件，里面是这个 skill 的全部文件和这条建议的对话；这一步不调用这里的 Claude。'],
+      ['配套 skill', '在 Claude 的 Customize → Skills 里上传页面给的 zip（要先开启代码执行）。装上以后，对话里的 Claude 会用和这个页面相同的检查代码核对自己的回答，再把回答文件交给你。没装也行：页面给的那段话里带着整个 skill 和格式说明，让 Claude 只回复一段 JSON。'],
+      ['导入对话的回答', '把回答文件选进来，或者把那段 JSON 贴进来。它和这里的 Claude 给的清单一样逐条审阅；写回答之后才改过的内容会被标成过时。落地仍然在这个页面里完成，回答不会换掉你的 skill。'],
+    ],
     refsTitle: '六种引用标签',
     refs: [
       ['read', '做到这里之前，要先读的另一个文件。'],
@@ -195,7 +201,7 @@ export const T = {
     modeSkill: '装了配套 skill', modePlain: '没装配套 skill',
     tooLarge: '这个 skill 太大，放不进一段话里。请装上配套 skill，用文件交接。',
     copy: '复制这段话', companion: '下载配套 skill（zip）',
-    companionHint: '在 Claude 的设置里把这个 zip 作为 skill 上传。它带着和网页相同的检查代码，对话里的 Claude 会先自己核对再交回。',
+    companionHint: '在 Claude 的 Customize → Skills 里上传这个 zip（要先开启代码执行）。它带着和网页相同的检查代码，对话里的 Claude 会先自己核对再交回。',
     holds: '文件里有这个 skill 的全部文件和你这条建议的对话，没有别的建议、历史和回收站。它会去到你附上它的那个对话里。',
     state: at => `已交给对话（${at}），等回答`, answered: at => `对话的回答已导入（${at}）`,
     again: '再交一次',

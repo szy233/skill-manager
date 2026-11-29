@@ -16,12 +16,15 @@
 - **两条防止越改越大的规则**（对你提的建议同样生效）：新增一条内容，要说明为什么现有内容都装不下它；合并两条内容，要列出原来每一点现在在哪一句，或者明说哪一点丢掉了、为什么。缺了的那一处作废。
 - **体量上限**：点顶栏的体量可以改上限。超过上限时，会让这一组变大的清单不能落地，除非同一份清单里的删减把它抵掉。只导出的 skill 上限由主人定，页面只显示。
 - **回收站**：落地时删掉或合并掉的内容列在历史下面，可以恢复：恢复是一份只有一处新增的清单，照常审阅和落地，不调用 Claude。
+- **交给对话**：每条你自己提的建议都可以导出成一个交接文件，拿到任何一个 Claude 对话里分析，再把回答导入回来。导出和导入都不调用页面里的 Claude。回答走和页面内回复同一条路径：页面自己决定它是谁提的、自己校验，逐条审阅后才落地；写回答之后才改过的内容会被标成过时。回答永远不会换掉页面里的 skill。详见下面「对话入口」。
 - **该进 memory 的内容**：关于某个人或某个项目的事实和偏好，单独列出、只供复制，工具不写入 memory。
 - **只导出的 skill**：配置里声明 `landing: "export"` 的 skill，页面不改它的文件，只导出改动清单，由主人在自己的流程里落地。
 
 ### 什么时候调用 Claude，发送什么
 
 只有点「分析」、发出一条回复、或在一条 AI 候选上点「看看怎么改」时才调用，用的是打开页面的人自己的账号和用量；第一次调用时平台会询问是否允许。每次发送的是：说明、skill 的可编辑内容（记录文件只列名字）、这条建议的对话、以及当前的改动清单和代码的检查结果。一次最多 240,000 字节：装得下就发全文；装不下时只发目录，Claude 用两个查询工具按需读取（每轮最多 24 次）。对话过长时，较早的几轮会被省略。
+
+「交给对话」不经过这里：页面把一个文件存到你的设备上，它去哪里由你决定。文件里有这个 skill 的全部文件、编号登记、配置和这条建议的对话，没有别的建议、历史和回收站。
 
 页面需要平台的四项能力：`db` 和 `user`（保存），`sample`（调用 Claude），`downloads`（下载）。缺哪一项，对应的功能会说明自己不可用，其余照常。
 
@@ -66,7 +69,10 @@
 | `core/signals.js` `similarity.js` | 只靠代码找到的线索：重复、失效的引用、过长的单元、体量压力 |
 | `core/splice.js` `apply.js` | 逐单元改文件，落地和撤销 |
 | `core/bundle.js` | 整包 |
-| `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`candidates.js` `shape.js` AI 候选，`budget.js` 体量上限，`trash.js` 回收站，`text.js` 全部界面文字 |
+| `core/handoff.js` | 交接文件和回答 |
+| `skill/` | 配套 skill：`SKILL.md` 和命令行工具 `scripts/sm.mjs` |
+| `tools/build-skill.mjs` | 把配套 skill 连同内核打成 `dist/skill-manager.zip`，并放一份到 `app/` 供页面下载（`npm run skill`） |
+| `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`handoff.js` 交给对话和导入回答，`candidates.js` `shape.js` AI 候选，`budget.js` 体量上限，`trash.js` 回收站，`text.js` 全部界面文字 |
 | `examples/reading-notes/` | 一个虚构的小 skill，做示例和测试数据 |
 | `examples/meeting-notes/` | 第二个示例：故意写得重复，用来试「整理」 |
 | `tools/make-example.mjs` | 把两个示例打成 `app/example.json` 和 `app/example-repetitive.json`（`npm run example`） |
@@ -93,6 +99,8 @@ npm run test:page
 ## 发布网页
 
 网页是一个 Claude artifact，由多个文件组成。发布这些文件，路径保持和仓库里一样：`index.html`、`app/` 下的全部文件（包括 `app/fonts/` 里的两套字体，SIL Open Font License）、`core/*.js`（不含 `core/node/`）。页面只从外部加载 cdnjs 上的四个库。给页面声明四项能力：`db`、`user`、`sample`、`downloads`（已有页面新增能力时，先声明再发布）。改了 `examples/` 之后先运行 `npm run example`。
+
+发布前先跑 `npm run example` 和 `npm run skill`，让 `app/` 里的两个示例整包和 `app/skill-manager.zip` 与代码一致。
 
 ## 用起来是什么样
 
@@ -138,6 +146,42 @@ Op        { id, op, target?, into?, parent?, from?, to?, new_text?, why, ... }
 - `check`：受影响、需要重读但不用改的单元编号。
 - `blocked`：模型认为不该由它改的地方和原因。
 - `for_memory`：属于 Claude 的 memory 而不属于 skill 的内容（关于某个人或某个项目的事实和偏好）。只携带，不落地。
+
+## 对话入口
+
+**交接文件**（`<skill>-<四位>.handoff.json`）是一个整包，多一个 `handoff` 字段：
+
+```
+handoff  { format: "skill-bubble/handoff@1", id, made, tool, suggestion: { id, text }, turns: [{ role, text }], draft }
+```
+
+整包里只带这条建议当前的草稿清单（如果有），不带历史和回收站。
+
+**回答**是同一个文件再多一个 `answer` 字段，或者单独一个 JSON：
+
+```
+answer   { format: "skill-bubble/answer@1", handoff: <交接的 id>, made, tool, reply: <Claude 写的回复对象，原样> }
+```
+
+页面只取 `handoff` 和 `reply` 两项，其余一概不看：回答说自己是谁提的、是什么状态、编号是多少，都不作数。`reply` 的格式和页面内的回复相同（见上一节）。页面只接受它自己交出去的建议的回答；贴进来的一段 JSON 回复，算作当前这条建议最近一次交接的回答。
+
+**配套 skill**（`npm run skill` 生成 `dist/skill-manager.zip`，页面上也能下载）：在 Claude 的 Customize → Skills 里上传这个 zip，需要先开启代码执行（[官方说明](https://support.claude.com/en/articles/12512180-use-skills-in-claude)）。它教对话里的 Claude 用下面的命令行工具查单元、核对回答。没装也可以：页面给的那段话里带着整个 skill、格式和规则；skill 太大放不进一段话时，只能用配套 skill。
+
+**命令行工具**（Node 20 以上，无依赖；在仓库里是 `skill/scripts/sm.mjs`）：
+
+```
+node sm.mjs show   <handoff.json>                  建议、对话、各组体量和上限
+node sm.mjs rules  <handoff.json>                  回复格式和规则（和页面发给 Claude 的相同）
+node sm.mjs list   <handoff.json> [--skill 名字]    每个单元：编号 · 位置 · 词数 · 标记 · 第一行
+node sm.mjs read   <handoff.json> <编号>...         单元或小节的全文
+node sm.mjs search <handoff.json> <词>
+node sm.mjs check  <handoff.json> <reply.json>     逐条结论、体量前后、牵连到的单元
+node sm.mjs answer <handoff.json> <reply.json> [-o 文件]   核对后写出回答文件
+```
+
+退出码：0 完成，1 回复有问题，2 用法不对或文件读不了。它只读命令行上写明的文件，只写回答文件，不执行文件里的任何内容；从文件里打印出来的文字都包在 `<<<QUOTED … QUOTED>>>` 里，标明是材料不是指令。
+
+别人给的整包和交接文件按不可信处理：超过 20 MB 的不读；配置里的正则限 200 个字符、每类 50 条，并拒绝会让匹配卡死的两种写法（重复的分组里再套重复，重复的分组里有互为前缀的分支）；形状不对的历史和回收站条目丢弃。
 
 ## 配置
 

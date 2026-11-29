@@ -92,7 +92,7 @@ export function createTalk(root, actions) {
       let panel = null;
       if (ho && ho.panel) {
         const p = ho.panel;
-        const box = h('textarea', { id: 'handoff-text', readonly: true, rows: '6', 'aria-label': T.handoff.copy });
+        const box = h('textarea', { id: 'handoff-text', readonly: true, rows: p.mode === 'skill' ? '3' : '8', 'aria-label': T.handoff.copy });
         box.value = p.text || '';
         const mode = (id, value, label) => h('button', { type: 'button', class: 'quiet', id, 'aria-pressed': String(p.mode === value), onclick: () => actions.handoffMode(value) }, label);
         const out = p.kind === 'take' ? [] : [
@@ -108,7 +108,7 @@ export function createTalk(root, actions) {
         panel = h('section', { class: 'handoff-panel', 'aria-label': T.handoff.title }, out,
           h('h4', { class: 'handoff-take-title' }, T.handoff.take),
           h('p', {}, T.handoff.takeHint),
-          h('label', { class: 'handoff-file' }, T.handoff.takeFile, ' ', file),
+          h('label', { class: 'handoff-file' }, h('span', { class: 'handoff-file-face' }, T.handoff.takeFile), file),
           pasteBox, takePasted,
           p.problem ? h('p', { class: 'handoff-problem', role: 'alert' }, p.problem) : null);
       }
