@@ -41,6 +41,6 @@ export function restoreDraft(ws, item, { id, now }) {
   if (!parent) return null;
   const first = body.split('\n')[0];
   return normalizeChangeSet(
-    { understanding: T.trash.understanding, ops: [{ op: 'add', parent: parent.id, new_text: body, why: T.trash.reason, why_new: T.trash.reason }] },
+    { understanding: T.trash.understanding, ops: [{ op: 'add', parent: parent.id, new_text: body, why: T.trash.why(typeof item.date === 'string' ? item.date : ''), why_new: T.trash.reason }] },
     { id, source: 'human', suggestion: `${T.trash.reason}：${first.length > 60 ? first.slice(0, 60) + '…' : first}`, created: now });
 }

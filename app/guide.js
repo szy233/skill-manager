@@ -27,6 +27,7 @@ export function helpContent() {
   return [
     guide(),
     h('h4', {}, T.helpScreen.zonesTitle), pairs(T.helpScreen.zones),
+    h('h4', {}, T.helpScreen.shapeTitle), pairs(T.helpScreen.shape),
     h('h4', {}, T.helpScreen.refsTitle), pairs(T.helpScreen.refs.map(([type, meaning]) => [T.refs[type].out, meaning])),
   ];
 }

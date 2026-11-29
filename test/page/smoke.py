@@ -1271,8 +1271,18 @@ def test_trash(browser):
     context.close()
 
 
+def test_help_covers_tidy(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#open-help")
+    page.locator("#open-help").click()
+    text = page.locator("#dialog-root .dialog").inner_text()
+    check("help explains tidy, findings, the cap and the trash", all(w in text for w in ["整理", "AI 发现", "体量上限", "回收站"]), text[-400:])
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_help_covers_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

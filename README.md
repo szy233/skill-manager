@@ -6,23 +6,28 @@
 
 ## 网页现在能做什么
 
-- **打开一个 skill**：把文件夹、`.zip`、`.skill` 或整包拖到页面上，或者从「换一个 skill」里选。只载入带 `SKILL.md` 的文件夹，其余文件不读。第一次打开时是一个示例 skill。
+- **打开一个 skill**：把文件夹、`.zip`、`.skill` 或整包拖到页面上，或者从「换一个 skill」里选。只载入带 `SKILL.md` 的文件夹，其余文件不读。第一次打开时是一个示例 skill。「换一个 skill」里还有第二个示例：一个故意写得重复的 skill，用来试「整理」。
 - **看结构**：一张从目的到小节再到单元的图。点一个气泡看原文和它与别处的关系，按六类引用分组。
 - **提建议，和 Claude 商量**：在「对话」里用一两句话写下想怎么改，点「分析」。Claude 回答一份改动清单；可以接着说「范围小一点」「这一处不要」。需要主人定的事（比如一个数字），它会反问，不自己定。
 - **逐条审阅**：「改动」里每一处显示位置、理由、改前改后、词数变化。编号是否存在、体量预算、受保护的内容、引用牵连都由代码检查，检查不过的那一处不能采纳。结构图上标出会动到哪里。
 - **落地、下载、撤销**：只落地你采纳的改动。落地后下载新版（`.zip`，可以直接作为 skill 上传）；历史里最近的一次落地可以撤销，文件逐字节还原。
+- **整理**：顶栏的「整理」让 Claude 找出重复、被取代、可以合并的内容。它自己提的清单受更严的检查：不能新增，不能碰受保护的内容，不能放宽规则，每一处都要有依据，任何一组体量都不能变大。
+- **AI 候选**：代码在页面打开时找重复（八成以上相同）、失效的引用、过长的单元和接近上限的体量，不调用 Claude；Claude 分析你的建议时顺带看到的问题也进这里。最多显示三条，三十天过期；点「不要再提」后，同样的内容不再出现。点「看看怎么改」才调用一次 Claude。历史里写明落地的改动有几处是你提的、几处是 AI 提的。
+- **两条防止越改越大的规则**（对你提的建议同样生效）：新增一条内容，要说明为什么现有内容都装不下它；合并两条内容，要列出原来每一点现在在哪一句，或者明说哪一点丢掉了、为什么。缺了的那一处作废。
+- **体量上限**：点顶栏的体量可以改上限。超过上限时，会让这一组变大的清单不能落地，除非同一份清单里的删减把它抵掉。只导出的 skill 上限由主人定，页面只显示。
+- **回收站**：落地时删掉或合并掉的内容列在历史下面，可以恢复：恢复是一份只有一处新增的清单，照常审阅和落地，不调用 Claude。
 - **该进 memory 的内容**：关于某个人或某个项目的事实和偏好，单独列出、只供复制，工具不写入 memory。
 - **只导出的 skill**：配置里声明 `landing: "export"` 的 skill，页面不改它的文件，只导出改动清单，由主人在自己的流程里落地。
 
 ### 什么时候调用 Claude，发送什么
 
-只有点「分析」或发出一条回复时才调用，用的是打开页面的人自己的账号和用量；第一次调用时平台会询问是否允许。每次发送的是：说明、skill 的可编辑内容（记录文件只列名字）、这条建议的对话、以及当前的改动清单和代码的检查结果。一次最多 240,000 字节：装得下就发全文；装不下时只发目录，Claude 用两个查询工具按需读取（每轮最多 24 次）。对话过长时，较早的几轮会被省略。
+只有点「分析」、发出一条回复、或在一条 AI 候选上点「看看怎么改」时才调用，用的是打开页面的人自己的账号和用量；第一次调用时平台会询问是否允许。每次发送的是：说明、skill 的可编辑内容（记录文件只列名字）、这条建议的对话、以及当前的改动清单和代码的检查结果。一次最多 240,000 字节：装得下就发全文；装不下时只发目录，Claude 用两个查询工具按需读取（每轮最多 24 次）。对话过长时，较早的几轮会被省略。
 
 页面需要平台的四项能力：`db` 和 `user`（保存），`sample`（调用 Claude），`downloads`（下载）。缺哪一项，对应的功能会说明自己不可用，其余照常。
 
 ### 页面保存什么，保存在哪里
 
-保存的是：载入的 skill 文件、编号登记、配置、写下的建议、指引是否看过。每次保存写到两个地方：
+保存的是：载入的 skill 文件、编号登记、配置（包括你改过的体量上限）、写下的建议和对话、改动清单、历史和回收站、AI 候选和你不要再提的那些、指引是否看过。每次保存写到两个地方：
 
 1. 页面自带的数据库，每个人只读写自己名下的那一份，换设备也在。组织外的访客只能读、不能写，对他们这一处总是保存不上。
 2. 这台设备的这个浏览器，按账号分开存放。
@@ -58,11 +63,13 @@
 | `core/refs.js` | 引用的解析和归类 |
 | `core/anchors.js` `workspace.js` | 稳定编号，打开工作区 |
 | `core/changeset.js` `validate.js` | 改动清单和校验 |
+| `core/signals.js` `similarity.js` | 只靠代码找到的线索：重复、失效的引用、过长的单元、体量压力 |
 | `core/splice.js` `apply.js` | 逐单元改文件，落地和撤销 |
 | `core/bundle.js` | 整包 |
-| `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`text.js` 全部界面文字 |
+| `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`candidates.js` `shape.js` AI 候选，`budget.js` 体量上限，`trash.js` 回收站，`text.js` 全部界面文字 |
 | `examples/reading-notes/` | 一个虚构的小 skill，做示例和测试数据 |
-| `tools/make-example.mjs` | 把示例打成 `app/example.json`（`npm run example`） |
+| `examples/meeting-notes/` | 第二个示例：故意写得重复，用来试「整理」 |
+| `tools/make-example.mjs` | 把两个示例打成 `app/example.json` 和 `app/example-repetitive.json`（`npm run example`） |
 | `test/` | 内核和页面逻辑的测试；`test/page/` 是浏览器里的整页检查 |
 
 ## 运行测试
@@ -117,13 +124,17 @@ ChangeSet { format: "skill-bubble/changeset@1", id, created, source: "human" | "
 
 Op        { id, op, target?, into?, parent?, from?, to?, new_text?, why, ... }
   rewrite      target, new_text         把一个单元换成新文本
-  merge        target, into, new_text   target 并入 into，into 换成新文本
-  add          parent, new_text         新单元放在 parent 之后（parent 是小节时放在小节末尾）
+  merge        target, into, new_text,  target 并入 into，into 换成新文本；coverage 是 { from, said, now } 的列表，
+               coverage, dropped?       now 必须逐字出现在 new_text 里；dropped 是 { from, said, why }，两个单元都要交代到
+  add          parent, new_text,        新单元放在 parent 之后（parent 是小节时放在小节末尾）；
+               why_new                  why_new 说明为什么现有内容都装不下它
   retire       target                   删除，进回收站
   move         target, parent           原文挪到 parent 之后
   rename_term  from, to                 全局改名，只替换完整的词
 ```
 
+- `source: "ai"` 的清单（整理、AI 候选）另有五条：不能有 add；每个操作带 `evidence { type, units }`，类型是 similar、same_meaning、superseded、broken_ref、long、over_budget 之一，并且点到它动的每个单元；不能碰受保护或要主人同意的内容；不能带 `loosens`；任何一组体量不能变大。
+- `loosens`：模型认为这一处放宽了一条规则时写下的说明，页面会标出来。
 - `check`：受影响、需要重读但不用改的单元编号。
 - `blocked`：模型认为不该由它改的地方和原因。
 - `for_memory`：属于 Claude 的 memory 而不属于 skill 的内容（关于某个人或某个项目的事实和偏好）。只携带，不落地。

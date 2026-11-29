@@ -20,6 +20,7 @@ test('a removed unit comes back after the unit that preceded it', () => {
   const cs = restoreDraft(ws, ws.trash[0], { id: 'back1', now: AT });
   assert.deepEqual([cs.id, cs.source, cs.status, cs.created, cs.suggestion], ['back1', 'human', 'draft', AT, '从回收站恢复：3. Third step, not a shortcut.']);
   assert.deepEqual(cs.ops.map(o => [o.op, o.parent, o.new_text, o.why_new]), [['add', 'd.skill/steps#2', '3. Third step, not a shortcut.', '从回收站恢复']]);
+  assert.equal(cs.ops[0].why, '2026-01-02 落地时被删掉，现在原样放回。');
   const stamped = stampChangeSet(ws, cs);
   assert.deepEqual(validate(ws, stamped).ops.map(o => o.status), ['ok']);
   const back = land(ws, stamped, 6);
