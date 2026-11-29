@@ -472,3 +472,13 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .trash-text { font-family: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: 9.6em; overflow: auto; }
 .trash-meta { font-size: 13px; color: var(--ink-2); margin: var(--s1) 0 var(--s2); overflow-wrap: anywhere; }
 .talk-restore { font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+
+/* ---------- handing a suggestion to a conversation ---------- */
+.talk-handoff { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s3); flex-wrap: wrap; }
+.handoff-state { font-size: 13px; color: var(--ink-2); }
+.handoff-panel { margin-top: var(--s3); padding: var(--s3) 0 0; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: var(--s2); align-items: flex-start; }
+.handoff-panel p { font-size: 13px; color: var(--ink-2); line-height: 1.6; overflow-wrap: anywhere; }
+.handoff-modes { display: flex; gap: var(--s2); }
+.handoff-modes button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+#handoff-text { width: 100%; font: 13px/1.5 var(--mono, ui-monospace, monospace); padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); resize: vertical; }
+.handoff-problem { color: var(--near); }

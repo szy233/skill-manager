@@ -1329,6 +1329,99 @@ def test_signals_on_a_heavy_skill(browser):
     context.close()
 
 
+SAVED_JSON = "i => { const s = window.__saved[i]; return [s.filename, JSON.parse(new TextDecoder().decode(s.bytes))]; }"
+CLIP = "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } } });"
+
+
+def test_handoff(browser):
+    context = new_context(browser)
+    context.add_init_script(replies("ASK_HOW_MANY") + CLIP)
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    suggestion = "把第 5 步和第 6 步合成一步"
+    check("an open suggestion offers 交给对话 beside 分析", page.locator("#hand-off").count() == 1 and page.locator("#analyse").count() == 1)
+    page.locator("#hand-off").click()
+    page.wait_for_selector(".handoff-panel")
+    page.wait_for_function("window.__saved.length === 1")
+    name, bundle = page.evaluate(SAVED_JSON, 0)
+    check("handing off calls nothing and saves one file named after the skill",
+          page.evaluate("window.__sampleCalls") == 0 and name.startswith("reading-notes-") and name.endswith(".handoff.json"), name)
+    check("the file holds the skill, the suggestion and no other work",
+          bundle["handoff"]["format"] == "skill-bubble/handoff@1" and bundle["handoff"]["suggestion"]["text"] == suggestion
+          and bundle["changeSets"] == [] and bundle["history"] == [] and bundle["trash"] == [] and "reading-notes/SKILL.md" in bundle["files"],
+          str(bundle["handoff"])[:200])
+    text = page.locator("#handoff-text").input_value()
+    check("with the skill, the text to paste is short and names it", "skill-manager" in text and len(text) < 200, text)
+    page.locator("#copy-handoff").click()
+    page.wait_for_function("window.__clip !== undefined")
+    check("and it can be copied", page.evaluate("window.__clip") == text)
+    page.locator("#mode-plain").click()
+    plain = page.locator("#handoff-text").input_value()
+    check("without the skill, the text carries the rules, the unit ids and the suggestion",
+          "Edits are ops on single units." in plain and "[reading-notes.skill/steps#5]" in plain and suggestion in plain, plain[:200])
+    check("the panel says what the file holds and where it goes", "没有别的建议" in page.locator(".handoff-panel").inner_text())
+    page.locator("#download-companion").click()
+    page.wait_for_function("window.__saved.length === 2")
+    unzipped = page.evaluate(UNZIP)
+    check("the companion skill downloads as a zip with its SKILL.md and the tool",
+          unzipped["filename"] == "skill-manager.zip" and "skill-manager/SKILL.md" in unzipped["files"] and "skill-manager/scripts/sm.mjs" in unzipped["files"], unzipped["filename"])
+    state = page.locator(".handoff-state").inner_text()
+    check("the thread says it is with a conversation", "已交给对话" in state, state)
+    # in-page analysis still works after a handoff, and a follow-up handoff carries the talk and the draft's id
+    page.locator("#analyse").click()
+    page.wait_for_selector("#thread .turn-claude")
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    page.locator("#talk .suggestion .suggestion-open").first.click()
+    page.wait_for_selector("#thread")
+    check("after a reload the thread still says so", "已交给对话" in page.locator(".handoff-state").inner_text())
+    page.locator("#hand-off").click()
+    page.wait_for_function("window.__saved.length === 1")
+    _, again = page.evaluate(SAVED_JSON, 0)
+    check("a second handoff carries the conversation so far", [t["role"] for t in again["handoff"]["turns"]] == ["user", "assistant"] and again["handoff"]["id"] != bundle["handoff"]["id"])
+    context.close()
+
+    # no Claude in the page: handing off is the way through
+    context = new_context(browser)
+    page = open_page(context, "#nosample")
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    check("where the page cannot call Claude, 交给对话 is still there", page.locator("#hand-off").count() == 1 and page.locator(".talk-nosample").count() == 1 and page.locator("#analyse").count() == 0)
+    context.close()
+
+    # the platform will not save: the text without the skill still works
+    context = new_context(browser)
+    page = open_page(context, "#nodownload")
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    page.locator("#hand-off").click()
+    page.wait_for_selector(".handoff-panel")
+    panel = page.locator(".handoff-panel").inner_text()
+    check("when the file cannot be saved the panel says so and offers the text that needs no file",
+          "没有存下来" in panel and "Edits are ops on single units." in page.locator("#handoff-text").input_value(), panel[:120])
+    context.close()
+
+    # what Claude started itself, and a governed skill
+    context = new_context(browser, example="repetitive.json")
+    page = open_page(context)
+    page.wait_for_selector("#tidy")
+    page.locator("#tidy").click()
+    page.wait_for_selector("#thread")
+    check("a tidy pass is not handed off", page.locator("#hand-off").count() == 0)
+    context.close()
+    context = new_context(browser, example="governed.json")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page, text="Make the first step shorter.")
+    page.locator("#hand-off").click()
+    page.wait_for_function("window.__saved.length === 1")
+    _, governed = page.evaluate(SAVED_JSON, 0)
+    check("a governed skill hands off too, with its rules in the file", governed["config"]["landing"] == "export" and governed["handoff"]["suggestion"]["text"] == "Make the first step shorter.")
+    context.close()
+
+
 def test_help_covers_tidy(browser):
     context = new_context(browser)
     page = open_page(context)
@@ -1340,7 +1433,7 @@ def test_help_covers_tidy(browser):
 
 
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_help_covers_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_help_covers_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

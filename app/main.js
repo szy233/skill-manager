@@ -17,6 +17,8 @@ import { findSignals } from '../core/index.js';
 import { whereOf } from './viewmodel.js';
 import { checkCap, withCap } from './budget.js';
 import { trashList, trashKey, restoreDraft, restoredKeys } from './trash.js';
+import { canHandOff, handoffState, handoffText, handoffFilename, turnsOf, withHandoff } from './handoff.js';
+import { makeHandoff } from '../core/index.js';
 import { stampChangeSet } from '../core/index.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
@@ -31,7 +33,7 @@ import { T } from './text.js';
 const el = id => document.getElementById(id);
 const state = createState({
   ws: null, source: 'example', suggestions: [], threads: [], candidates: [], guideDone: false,   // the session: what is saved
-  signals: null, shapeOpen: false, trashOpen: false,                                                       // what code found; whether the strip of findings is open
+  signals: null, shapeOpen: false, trashOpen: false, panel: null,                          // panel: the open handoff panel { threadId, saved, filename, mode, problem }                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null,                              // what is on screen
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
 });
@@ -174,13 +176,40 @@ async function runAnalysis(s, thread, text) {
 }
 
 const talk = createTalk(threadRoot, {
-  back: () => state.set({ threadId: null }),
+  back: () => state.set({ threadId: null, panel: null }),
   analyse: () => analyse(null),
   send: text => analyse(text),
   stop: () => { if (abortTurn) abortTurn(); },
   setTier(tier) {
     const s = state.get(), thread = threadOf(s, s.threadId);
     if (thread) { state.set({ threads: putThread(s.threads, { ...thread, tier: tier === 'complex' ? 'complex' : 'default' }) }); persist(); }
+  },
+  /** Export this suggestion for a conversation. Nothing is sent from here; the person carries the file. */
+  async handOff() {
+    const s = state.get(), thread = threadOf(s, s.threadId);
+    if (!canHandOff(thread) || s.running) return;
+    const bytes = new Uint8Array(4); crypto.getRandomValues(bytes);
+    const id = 'h' + [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+    const now = new Date().toISOString();
+    const text = makeHandoff(s.ws, { id, suggestion: { id: thread.suggestionId, text: thread.turns[0].text }, turns: turnsOf(thread), draftId: thread.csId || null, now, tool: 'skill-manager' });
+    const filename = handoffFilename(s.ws, id);
+    state.set(withThread(s, withHandoff(thread, { id, at: now })));          // remembered whether or not the file gets saved: a pasted reply needs it
+    persist();
+    let saved = 'unavailable';
+    try { saved = await save(downloads, { filename, data: text }); } catch { /* shown in the panel */ }
+    state.set({ panel: { threadId: thread.id, saved, filename, mode: saved === 'saved' ? 'skill' : 'plain', problem: '' } });
+  },
+  handoffMode(mode) { const p = state.get().panel; if (p) state.set({ panel: { ...p, mode: mode === 'plain' ? 'plain' : 'skill' } }); },
+  async copyHandoff(text, button) { if (!(await copyText(text, button))) offerCopies('unavailable', [{ name: T.handoff.copy, text }]); },
+  /** The companion skill is a file of the page itself; saving it calls nothing. */
+  async companion() {
+    let answer = 'unavailable';
+    try {
+      const got = await fetch('app/skill-manager.zip');
+      if (got.ok) answer = await save(downloads, { filename: 'skill-manager.zip', data: new Uint8Array(await got.arrayBuffer()) });
+    } catch { /* said below */ }
+    const p = state.get().panel;
+    if (p) state.set({ panel: { ...p, problem: answer === 'saved' ? '' : (T.changes.saveAnswer[answer] || T.changes.saveAnswer.unavailable) } });
   },
   drop() {
     const s = state.get(), thread = threadOf(s, s.threadId);
@@ -444,7 +473,7 @@ function guideStep(s) {
 state.subscribe((next, prev) => {
   if (next.notices !== prev.notices) renderNotices(el('notices'), next.notices);
   if (!next.ws) return;
-  const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source', 'trashOpen'].some(k => next[k] !== prev[k]);
+  const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source', 'trashOpen', 'panel'].some(k => next[k] !== prev[k]);
   if (talkChanged) {
     const statusOf = suggestion => { const t = next.threads.find(x => x.suggestionId === suggestion.id); return t ? threadStatus(t, next.ws) : 'new'; };
     composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x), ai: x.kind === 'tidy' || x.kind === 'candidate' })));
@@ -452,7 +481,9 @@ state.subscribe((next, prev) => {
     composerRoot.hidden = Boolean(thread);
     const { cs } = openDraft(next);
     const rev = cs ? review(next.ws, cs, thread.decisions) : null;
-    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), busy: Boolean(next.running && thread && next.running.threadId !== thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale) });
+    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), busy: Boolean(next.running && thread && next.running.threadId !== thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale),
+      handoff: canHandOff(thread) ? { state: handoffState(thread),
+        panel: next.panel && next.panel.threadId === thread.id ? { ...next.panel, text: handoffText({ withSkill: next.panel.mode === 'skill', ws: next.ws, thread }) } : null } : null });
 
     marks = cs ? impact(next.ws, cs, thread.decisions) : new Map();
     map.setMarks(new Map([...marks].map(([id, m]) => [id, { kind: m.kind, rejected: m.rejected }])));

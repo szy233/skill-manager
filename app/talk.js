@@ -25,7 +25,9 @@ function turnNode(turn) {
  * Build the thread view once. render(view) redraws it; progress(chars) updates the running line
  * without a redraw, so typing in the follow-up box is never interrupted.
  * view: { thread, status, running, busy (another suggestion is being analysed), canCall, stale }   — thread null hides the view.
- * actions: { back(), analyse(), send(text) → false when it could not be sent, stop(), drop(), setTier(tier) }
+ *   handoff: null (this thread cannot be handed off) | { state: null | { at, answered }, panel: null | { saved, filename, mode, text (null: too large to paste) , problem } }
+ * actions: { back(), analyse(), send(text) → false when it could not be sent, stop(), drop(), setTier(tier),
+ *            handOff(), handoffMode(mode), copyHandoff(text, button), companion() }
  */
 export function createTalk(root, actions) {
   const followup = h('textarea', { id: 'followup', rows: '3', placeholder: T.talk.followupHint, 'aria-label': T.talk.followup });
@@ -75,12 +77,35 @@ export function createTalk(root, actions) {
         failed ? h('button', { type: 'button', class: 'solid', id: 'analyse', disabled: busy, onclick: actions.analyse }, T.talk.retry) : null,
         followup, h('div', { class: 'talk-row' }, tier, sendButton), busyLine);
 
+      // Handing the suggestion to a conversation: a way that calls nothing here.
+      const when = at => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      const ho = view.handoff && !running ? view.handoff : null;
+      const handoffRow = ho ? h('div', { class: 'talk-handoff' },
+        h('button', { type: 'button', class: 'quiet', id: 'hand-off', title: T.handoff.buttonHint, onclick: actions.handOff }, ho.state ? T.handoff.again : T.handoff.button),
+        ho.state ? h('span', { class: 'handoff-state' }, (ho.state.answered ? T.handoff.answered : T.handoff.state)(when(ho.state.at))) : null) : null;
+      let panel = null;
+      if (ho && ho.panel) {
+        const p = ho.panel;
+        const box = h('textarea', { id: 'handoff-text', readonly: true, rows: '6', 'aria-label': T.handoff.copy });
+        box.value = p.text || '';
+        const mode = (id, value, label) => h('button', { type: 'button', class: 'quiet', id, 'aria-pressed': String(p.mode === value), onclick: () => actions.handoffMode(value) }, label);
+        panel = h('section', { class: 'handoff-panel', 'aria-label': T.handoff.title },
+          h('p', { class: 'handoff-saved' }, p.saved === 'saved' ? T.handoff.saved(p.filename) : T.handoff.notSaved),
+          h('div', { class: 'handoff-modes', role: 'group' }, mode('mode-skill', 'skill', T.handoff.modeSkill), mode('mode-plain', 'plain', T.handoff.modePlain)),
+          p.text === null ? h('p', { class: 'handoff-toolarge' }, T.handoff.tooLarge)
+            : [box, h('button', { type: 'button', class: 'quiet', id: 'copy-handoff', onclick: e => actions.copyHandoff(p.text, e.currentTarget) }, T.handoff.copy)],
+          h('p', { class: 'handoff-holds' }, T.handoff.holds),
+          h('p', { class: 'handoff-companion' },
+            h('button', { type: 'button', class: 'link', id: 'download-companion', onclick: actions.companion }, T.handoff.companion), ' ', T.handoff.companionHint),
+          p.problem ? h('p', { class: 'handoff-problem', role: 'alert' }, p.problem) : null);
+      }
+
       fill(root,
         h('div', { class: 'thread-head' },
           h('button', { type: 'button', class: 'link', id: 'thread-back', onclick: actions.back }, T.talk.back),
           h('span', { class: 'tag thread-state' }, T.talk.state[status])),
         h('ol', { class: 'turns', 'aria-live': 'polite' }, thread.turns.map(turnNode)),
-        controls,
+        controls, handoffRow, panel,
         closed ? null : h('button', { type: 'button', class: 'link', id: 'drop-thread', disabled: Boolean(running || busy), onclick: actions.drop }, T.talk.drop));
       root.dataset.thread = thread.id;
       root.dataset.state = status;
