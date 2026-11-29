@@ -195,6 +195,24 @@ def test_map_and_drawer(browser):
     context.close()
 
 
+def test_labels_clear_the_drawer(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.locator("#map-search").fill("Keep the note")
+    page.locator("#search-results .search-hit").first.click()
+    page.wait_for_selector("#drawer:not([hidden])")
+    page.wait_for_timeout(700)
+    over = page.evaluate("""() => {
+      const edge = document.getElementById('drawer').getBoundingClientRect().left;
+      const field = document.getElementById('map-wrap').getBoundingClientRect();
+      return [...document.querySelectorAll('#map g.node:not(.leaving) text')]
+        .map(t => t.getBoundingClientRect()).filter(r => r.width && (r.right > edge + 0.5 || r.left < field.left - 0.5)).length;
+    }""")
+    check("with the drawer open no label runs under it or off the map", over == 0, f"{over} labels clipped")
+    context.close()
+
+
 def test_hostile_text(browser):
     context = new_context(browser, example="hostile.json")
     page = open_page(context)
@@ -471,7 +489,7 @@ def test_guide_and_suggestions(browser):
     context.close()
 
 
-TESTS = [test_shell, test_map_and_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
+TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
          test_guide_and_suggestions]
 
 if __name__ == "__main__":

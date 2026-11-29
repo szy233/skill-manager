@@ -25,7 +25,7 @@ export function createMap(svgEl, { onFocus, onOpen }) {
   const gRoot = svg.append('g');
   const gLinks = gRoot.append('g'), gRefs = gRoot.append('g'), gNodes = gRoot.append('g');
   let W = 900, H = 600, inset = 0;
-  let index = new Map(), focus = null, openId = null, refsRaw = [], refIds = new Set(), page = 0, positions = new Map(), lastR = 250, kindLabel = () => '';
+  let index = new Map(), focus = null, openId = null, refsRaw = [], refIds = new Set(), page = 0, positions = new Map(), lastR = 250, extent = { x0: -400, x1: 400, y0: -300, y1: 300 }, kindLabel = () => '';
 
   // Trackpad conventions: two-finger scroll pans, pinch zooms around the fingers; drag pans for a mouse.
   const zoom = d3.zoom().scaleExtent([0.35, 2.5]).clickDistance(5)
@@ -147,6 +147,21 @@ export function createMap(svgEl, { onFocus, onOpen }) {
     return { lines, anchor: 'middle', dx: 0, dy: s > 0 ? gap + 9 : -gap - (lines.length - 1) * lh - 4, lh };
   }
 
+  /** The box, in map units, that holds every bubble and its label as they will be drawn. */
+  function extentOf(items) {
+    const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (const it of items) {
+      const L = labelFor(it);
+      ctx.font = it.role === 'center' ? FONT.center : it.role === 'grand' ? FONT.grand : it.role === 'anc' ? FONT.anc : FONT.child;
+      const w = L ? Math.max(0, ...L.lines.map(line => ctx.measureText(line).width)) : 0;
+      const left = !L ? 0 : L.anchor === 'start' ? L.dx : L.anchor === 'end' ? L.dx - w : -w / 2;
+      const top = L ? L.dy - L.lh : 0, bottom = L ? L.dy + L.lh * L.lines.length + (L.sub ? 16 : 0) : 0;
+      box.x0 = Math.min(box.x0, it.x - it.r, it.x + left); box.x1 = Math.max(box.x1, it.x + it.r, it.x + left + w);
+      box.y0 = Math.min(box.y0, it.y - it.r, it.y + top); box.y1 = Math.max(box.y1, it.y + it.r, it.y + bottom);
+    }
+    return box;
+  }
+
   function activate(d) {
     if (d.role === 'more') { page += 1; draw(true); return; }
     if (d.role === 'center') { onOpen(d.id); return; }
@@ -160,6 +175,7 @@ export function createMap(svgEl, { onFocus, onOpen }) {
     if (!focus) return;
     const { items, R } = layout();
     lastR = R;
+    extent = extentOf(items);
     // A reference to something not on screen is marked on whatever stands in for it: the nearest
     // ancestor that is drawn.
     const onScreen = new Set(items.map(it => it.id));
@@ -231,11 +247,11 @@ export function createMap(svgEl, { onFocus, onOpen }) {
     fit(dur);
   }
 
+  /** Scale and place the drawing so everything in `extent` sits inside the part of the map the drawer leaves free. */
   function fit(dur = 0) {
-    const w = Math.max(240, W - inset);
-    const need = lastR + 150, k = Math.max(0.5, Math.min(1.15, Math.min(w, H) / (need * 2)));
-    const up = focus && focus.parentId;
-    const target = d3.zoomIdentity.translate(w / 2 + (up ? 30 : 0), H / 2 + (up ? 26 : 8)).scale(k);
+    const w = Math.max(240, W - inset), pad = 18;
+    const k = Math.max(0.5, Math.min(1.15, (w - pad * 2) / (extent.x1 - extent.x0), (H - pad * 2) / (extent.y1 - extent.y0)));
+    const target = d3.zoomIdentity.translate(w / 2 - k * (extent.x0 + extent.x1) / 2, H / 2 - k * (extent.y0 + extent.y1) / 2).scale(k);
     (dur ? svg.transition('zoom').duration(dur).ease(d3.easeCubicInOut) : svg).call(zoom.transform, target);
   }
 
