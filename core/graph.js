@@ -5,7 +5,7 @@ import { parseFrontmatter } from './frontmatter.js';
 import { countWords, bodyOf } from './words.js';
 import { slug } from './markdown.js';
 
-const TEXT_EXTENSIONS = new Set(['py', 'sh', 'js', 'ts', 'json', 'yaml', 'yml', 'txt', 'csv']);
+export const TEXT_EXTENSIONS = new Set(['py', 'sh', 'js', 'ts', 'json', 'yaml', 'yml', 'txt', 'csv']);
 
 const basename = path => path.split('/').pop();
 const extension = path => (basename(path).includes('.') ? basename(path).split('.').pop().toLowerCase() : '');
