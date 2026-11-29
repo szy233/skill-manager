@@ -16,6 +16,8 @@ import { renderCandidates } from './shape.js';
 import { findSignals } from '../core/index.js';
 import { whereOf } from './viewmodel.js';
 import { checkCap, withCap } from './budget.js';
+import { trashList, trashKey, restoreDraft } from './trash.js';
+import { stampChangeSet } from '../core/index.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
 import { applyChangeSet, undo, validate } from '../core/index.js';
@@ -29,7 +31,7 @@ import { T } from './text.js';
 const el = id => document.getElementById(id);
 const state = createState({
   ws: null, source: 'example', suggestions: [], threads: [], candidates: [], guideDone: false,   // the session: what is saved
-  signals: null, shapeOpen: false,                                                       // what code found; whether the strip of findings is open
+  signals: null, shapeOpen: false, trashOpen: false,                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null,                              // what is on screen
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
 });
@@ -282,6 +284,23 @@ const changeActions = {
     const texts = (changed.length ? changed : pack.files).filter(f => typeof f.data === 'string');
     offerCopies(answer, texts.map(f => ({ name: f.path, text: f.data })));
   },
+  toggleTrash: () => state.set({ trashOpen: !state.get().trashOpen }),
+  /** Bring a removed piece back as a list of one addition, in the person's name. Claude is not called. */
+  restore(key) {
+    const s = state.get();
+    if (s.running) return;
+    const open = s.threads.find(t => t.restores === key && t.state === 'open');
+    if (open) { state.set({ threadId: open.id }); return; }
+    const item = s.ws.trash.find(t => t && typeof t === 'object' && trashKey(t) === key);
+    const now = new Date().toISOString();
+    const draft = item ? restoreDraft(s.ws, item, { id: 'x', now }) : null;
+    if (!draft) return;
+    const suggestions = addSuggestion(s.suggestions, draft.suggestion, now);
+    const thread = { ...newThread(suggestions[0]), restores: key };
+    const cs = stampChangeSet(s.ws, { ...draft, id: `cs-${thread.id}-back`.toLowerCase().replace(/[^a-z0-9_-]/g, '-') });
+    state.set({ suggestions, ws: { ...s.ws, changeSets: [...s.ws.changeSets, cs] }, threads: [{ ...thread, csId: cs.id }, ...s.threads], threadId: thread.id });
+    persist();
+  },
   undo(entryId) {
     const s = state.get();
     if (s.running) return;
@@ -424,7 +443,7 @@ function guideStep(s) {
 state.subscribe((next, prev) => {
   if (next.notices !== prev.notices) renderNotices(el('notices'), next.notices);
   if (!next.ws) return;
-  const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source'].some(k => next[k] !== prev[k]);
+  const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source', 'trashOpen'].some(k => next[k] !== prev[k]);
   if (talkChanged) {
     const statusOf = suggestion => { const t = next.threads.find(x => x.suggestionId === suggestion.id); return t ? threadStatus(t, next.ws) : 'new'; };
     composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x), ai: x.kind === 'tidy' || x.kind === 'candidate' })));
@@ -460,6 +479,7 @@ state.subscribe((next, prev) => {
         })),
         skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip` })),
         tally: tally(next.ws),
+        trash: trashList(next.ws, { restored: next.threads.filter(t => t.restores && t.state === 'landed').map(t => t.restores) }), trashOpen: next.trashOpen,
       }, changeActions);
     }
     fill(guideSlot, next.guideDone ? null : guide({

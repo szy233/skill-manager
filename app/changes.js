@@ -129,7 +129,16 @@ export function renderChanges(body, view, actions) {
         h('ol', {}, view.history.map(e => h('li', { class: 'history-entry', dataset: { entry: e.id, undone: String(Boolean(e.undone)) } },
           h('p', { class: 'history-what' }, e.suggestion || T.changes.noSuggestion),
           h('p', { class: 'history-meta' }, T.changes.entry(e.date, e.count), e.undone ? h('span', { class: 'tag' }, T.changes.undone(e.undone)) : null,
-            e.canUndo ? h('button', { type: 'button', class: 'link undo', disabled: view.locked, onclick: () => actions.undo(e.id) }, T.changes.undo) : null))))));
+            e.canUndo ? h('button', { type: 'button', class: 'link undo', disabled: view.locked, onclick: () => actions.undo(e.id) }, T.changes.undo) : null)))),
+        view.trash && view.trash.length ? h('div', { class: 'trash' },
+          h('button', { type: 'button', class: 'link', id: 'trash-toggle', 'aria-expanded': String(Boolean(view.trashOpen)), onclick: actions.toggleTrash }, T.trash.title(view.trash.length)),
+          view.trashOpen ? [h('p', { class: 'trash-note' }, T.trash.note),
+            h('ul', {}, view.trash.map(t => h('li', { class: 'trash-item', dataset: { key: t.key } },
+              h('p', { class: 'trash-text' }, t.text),
+              h('p', { class: 'trash-meta' }, T.trash.removedBy(t.date, t.suggestion)),
+              t.canRestore
+                ? h('button', { type: 'button', class: 'quiet restore', disabled: view.locked, onclick: () => actions.restore(t.key) }, T.trash.restore)
+                : [h('p', { class: 'trash-meta' }, T.trash.fileGone), h('button', { type: 'button', class: 'link', onclick: e => actions.copy(t.text, e.currentTarget) }, T.changes.copy)])))] : null) : null));
   }
   fill(body, parts);
   body.scrollTop = keep;

@@ -462,3 +462,13 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .cap-form label { font-size: 13px; color: var(--ink-2); }
 #cap-input { width: 12ch; font: inherit; font-variant-numeric: tabular-nums; padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); }
 .cap-below { font-size: 13px; color: var(--near); line-height: 1.6; }
+
+/* ---------- the trash ---------- */
+.trash { margin-top: var(--s4); }
+#trash-toggle { font-size: 13px; }
+.trash-note { font-size: 13px; color: var(--ink-2); line-height: 1.6; margin: var(--s2) 0; }
+.trash ul { list-style: none; margin: 0; padding: 0; }
+.trash-item { padding: var(--s3) 0; border-top: 1px solid var(--rule); }
+.trash-text { font-family: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: 9.6em; overflow: auto; }
+.trash-meta { font-size: 13px; color: var(--ink-2); margin: var(--s1) 0 var(--s2); overflow-wrap: anywhere; }
+.talk-restore { font-size: 13px; color: var(--ink-2); line-height: 1.6; }

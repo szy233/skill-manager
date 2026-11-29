@@ -28,7 +28,12 @@ test('a rewrite with more lines shifts the pins of units below it', () => {
 test('retire removes the unit and reports its text', () => {
   const r = applyOps(ws, [op({ op: 'retire', target: 'd.skill/steps#2' })]);
   assert.equal(text(r, S), orig(S).replace('2. Keep it short.\n', ''));
-  assert.deepEqual(r.removed, [{ sid: 'd.skill/steps#2', path: S, text: '2. Keep it short.', also: [] }]);
+  assert.deepEqual(r.removed, [{ sid: 'd.skill/steps#2', path: S, text: '2. Keep it short.', also: [], after: 'd.skill/steps#1', parent: 'd.skill/steps' }]);
+  // the first unit of a section has nothing before it; a unit right under a file is held by the file
+  assert.deepEqual(applyOps(ws, [op({ op: 'retire', target: 'd.skill/steps#1' })]).removed.map(x => [x.after, x.parent]), [[null, 'd.skill/steps']]);
+  assert.deepEqual(applyOps(ws, [op({ op: 'retire', target: 'd.limits#2' })]).removed.map(x => [x.after, x.parent]), [['d.limits#1', 'd.limits']]);
+  // a paragraph has no lasting id, so it is never the place to come back to
+  assert.deepEqual(applyOps(ws, [op({ op: 'retire', target: 'd.skill/fixed' })]).removed.map(x => [x.after, x.parent]), [[null, 'd']]);
 });
 
 test('retiring a section removes its heading too and leaves no double blank line', () => {

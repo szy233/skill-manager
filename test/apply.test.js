@@ -28,7 +28,7 @@ test('landing applies the accepted ops and keeps every ID on its unit', () => {
   assert.deepEqual([landed.registry.nodes['d.skill/steps#3'].retired, landed.registry.nodes['d.skill/steps#3'].by], ['2026-01-02', 'cs1']);
   assert.deepEqual(landed.bindReport.orphaned, []);
   assert.equal(landed.bindReport.new.length, 1);
-  assert.deepEqual(landed.trash, [{ sid: 'd.skill/steps#3', path: S, text: '3. Third step, not a shortcut.', date: '2026-01-02', by: 'cs1', entry: 'h1' }]);
+  assert.deepEqual(landed.trash, [{ sid: 'd.skill/steps#3', path: S, text: '3. Third step, not a shortcut.', date: '2026-01-02', by: 'cs1', entry: 'h1', after: 'd.skill/steps#2', parent: 'd.skill/steps' }]);
   assert.equal(landed.files.get(L), before.files.get(L));
   assert.deepEqual(landed.history.map(h => [h.id, h.changeSet, h.date, h.source, h.applied, h.undone]), [['h1', 'cs1', '2026-01-02', 'human', ['op1', 'op2', 'op3'], null]]);
   assert.equal(landed.changeSets[0].status, 'landed');

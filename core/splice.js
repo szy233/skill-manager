@@ -64,7 +64,8 @@ export function renameScan(ws, from) {
  * Returns { files (changed paths only), pins, added, removed }:
  *   pins     [{ sid, path, line }]  where each rewritten, merged-into or moved unit now starts
  *   added    [{ opId, path, line }] where each new unit starts
- *   removed  [{ sid, path, text, also }]  each retired or merged-away unit, with the anchored IDs inside it
+ *   removed  [{ sid, path, text, also, after, parent }]  each retired or merged-away unit, with the anchored IDs inside it
+ *            and where it was: the id that held it and the anchored unit before it (null when none)
  */
 export function applyOps(ws, ops) {
   const open = new Map();
@@ -90,6 +91,19 @@ export function applyOps(ws, ops) {
   const atEnd = (f, ln) => ln > f.lines.length || (ln === f.lines.length && f.endsWithNewline);
 
   const removed = [];
+  // Where a removed unit was: what held it, and the nearest anchored unit before it in the same file.
+  let up = null;
+  const placeOf = n => {
+    if (!up) { up = new Map(); walk(ws.tree, c => { for (const k of c.children || []) up.set(k, c); }); }
+    const p = up.get(n);
+    if (!p || p.kind === 'root') return { after: null, parent: null };
+    let after = null;
+    for (let i = p.children.indexOf(n) - 1; i >= 0 && after === null; i--) {
+      const c = p.children[i];
+      if (isAnchored(c) && c.file === n.file && c.bkind !== 'frontmatter') after = c.id;
+    }
+    return { after, parent: p.id };
+  };
   const marks = [];                                   // { path, edit } in op order, for pins and added
 
   const replace = (op, n, newText) => {
@@ -108,7 +122,7 @@ export function applyOps(ws, ops) {
     if (record) {
       const also = [];
       walk(n, c => { if (c !== n && isAnchored(c)) also.push(c.id); });
-      removed.push({ sid: n.id, path: n.file, text: n.kind === 'section' ? stored : n.text, also });
+      removed.push({ sid: n.id, path: n.file, text: n.kind === 'section' ? stored : n.text, also, ...placeOf(n) });
     }
     return stored;
   };

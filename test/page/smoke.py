@@ -1229,8 +1229,50 @@ def test_budget_cap(browser):
     context.close()
 
 
+def test_trash(browser):
+    cut = {"say": "删掉最后一步。", "ops": [{"op": "retire", "target": "reading-notes.skill/steps#8", "why": "不需要"}]}
+    context = new_context(browser)
+    context.add_init_script("window.__replies = " + json.dumps([{"text": cut}], ensure_ascii=False) + ";")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    zone = page.locator("#zone-changes")
+    before_words = None
+    start_thread(page)
+    before_words = words(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    zone.locator(".op-card .accept").click()
+    zone.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("after a removal the history offers the trash, closed", zone.locator("#trash-toggle").inner_text() == "回收站（1）" and zone.locator(".trash-item").count() == 0)
+    zone.locator("#trash-toggle").click()
+    item = zone.locator(".trash-item")
+    text = item.inner_text()
+    check("the trash shows the removed text, when, and the suggestion that removed it", "Save the note as NOTES.md" in text and "把第 5 步和第 6 步" in text and "恢复" in text, text)
+    calls = page.evaluate("window.__sampleCalls")
+    item.locator(".restore").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    card = zone.locator(".op-card").inner_text()
+    check("restoring opens a list with one addition, without calling Claude", page.evaluate("window.__sampleCalls") == calls and "Save the note as NOTES.md" in card and "从回收站恢复" in card, card)
+    check("it is a thread of its own, in the person's name", page.locator("#thread .turn-user").inner_text().startswith("从回收站恢复") and page.locator("#talk .suggestion-ai").count() == 0)
+    check("and nothing is restored until it is accepted and landed", zone.locator("#land").is_disabled() and words(page) != before_words)
+    zone.locator(".op-card .accept").click()
+    zone.locator("#land").click()
+    page.wait_for_function("document.querySelectorAll('#zone-changes .history-entry').length === 2")
+    check("landed, the words are back and the trash is empty of it", words(page) == before_words and zone.locator("#trash-toggle").count() == 0, words(page))
+    zone.locator(".download-skill").first.click()
+    page.wait_for_function("window.__saved.length === 1")
+    skill_md = page.evaluate(UNZIP)["files"]["reading-notes/SKILL.md"]
+    check("the downloaded file has the unit where it was", skill_md == page.evaluate(EXAMPLE_FILE, "reading-notes/SKILL.md"), skill_md[-300:])
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("after a reload the restore is still landed", words(page) == before_words and page.locator("#zone-changes .history-entry").count() == 2)
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

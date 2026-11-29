@@ -67,6 +67,7 @@ export function createTalk(root, actions) {
       else if (!canCall) controls = h('p', { class: 'talk-nosample' }, T.talk.noSample);
       else if (running) controls = h('div', { class: 'talk-progress', role: 'status' },
         h('span', {}, T.talk.working), progressLine, h('button', { type: 'button', class: 'quiet', id: 'stop', onclick: actions.stop }, T.talk.stop));
+      else if (thread.restores && !answered) controls = h('p', { class: 'talk-restore' }, T.trash.threadNote);   // the page's own draft: nothing to ask Claude
       else if (!answered || view.stale) controls = h('div', { class: 'talk-start' },
         h('div', { class: 'talk-row' }, h('button', { type: 'button', class: 'solid', id: 'analyse', disabled: busy, onclick: actions.analyse }, view.stale ? T.talk.again : failed ? T.talk.retry : T.talk.analyse), tier),
         busyLine, answered ? null : h('p', { class: 'talk-consent' }, thread.kind === 'tidy' ? T.shape.tidyConsent : T.talk.consent));

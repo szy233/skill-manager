@@ -178,6 +178,16 @@ export const T = {
     long: words => `这一条有 ${words} 词，比别的长得多，可以看看能不能收紧。`,
     aside: 'Claude 在分析时顺带注意到这里。',
   },
+  trash: {
+    title: n => `回收站（${n}）`,
+    note: '落地时被删掉或被合并掉的内容。恢复会开一份只有一处新增的清单，照常采纳、落地，体量上限照常算。',
+    reason: '从回收站恢复',
+    understanding: '把这段被删掉的内容原样放回去。',
+    restore: '恢复',
+    removedBy: (date, suggestion) => (suggestion ? `${date} · 因为「${suggestion}」` : date),
+    fileGone: '它原来所在的文件已经不在了，不能恢复；可以复制文字。',
+    threadNote: '这是从回收站取回的原文，页面没有调用 Claude。在右边的「改动」里采纳并落地，它就回到 skill 里。',
+  },
   cap: {
     open: '点一下可以看或改上限。',
     title: label => `「${label}」的体量上限`,
