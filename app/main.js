@@ -10,7 +10,7 @@ import { createComposer, addSuggestion } from './composer.js';
 import { createTalk } from './talk.js';
 import { runTurn } from './analysis.js';
 import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf, decide, acceptAll } from './threads.js';
-import { review } from './review.js';
+import { review, impact } from './review.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
 import { applyChangeSet, undo, validate } from '../core/index.js';
@@ -38,11 +38,20 @@ function reveal(id) {
   if (!entry) return;
   state.set({ skillId, focusId: entry.node.children.length ? id : entry.parentId || id, openId: id });
 }
+let marks = new Map();                                              // what the open change list touches, for the map
+let markedFor = null;                                               // the draft the map was last brought to
 const actions = {
   onSwitch: () => openSwitcher(),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
   focus: id => state.set({ focusId: id }),
-  open: id => state.set({ openId: id }),
+  open(id) {
+    const mark = marks.get(id);
+    const card = mark && mark.ops.length ? changesBody.querySelector(`.op-card[data-op="${CSS.escape(mark.ops[0])}"]`) : null;
+    if (!card) { state.set({ openId: id }); return; }
+    state.set({ openId: null });
+    card.scrollIntoView({ block: 'start' });
+    card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+  },
   close: () => state.set({ openId: null }),
   reveal,
 };
@@ -263,6 +272,29 @@ const changeActions = {
   },
 };
 
+/** Bring the map to the smallest part of the skill that holds everything a new change list edits. */
+function focusOnMarks(csId) {
+  const s = state.get(), { cs } = openDraft(s);
+  if (!cs || cs.id !== csId) return;
+  const ids = [...marks].filter(([, m]) => m.kind !== 'check').map(([id]) => id);
+  if (!ids.length) return;
+  const skillId = skillOf(s.ws, ids[0]);
+  if (!skillId) return;
+  const index = outlineIndex(outlineFor(s.ws, skillId));
+  const chain = id => { const out = []; for (let e = index.get(id); e; e = index.get(e.parentId)) out.unshift(e.node.id); return out; };
+  let shared = chain(ids[0]);
+  for (const id of ids.slice(1)) {
+    const c = chain(id);
+    if (!c.length) continue;                                        // in another skill: the first skill is shown
+    let i = 0; while (i < shared.length && i < c.length && shared[i] === c[i]) i++;
+    shared = shared.slice(0, i);
+  }
+  if (!shared.length) return;
+  let at = index.get(shared[shared.length - 1]);
+  if (!at.node.children.length && at.parentId) at = index.get(at.parentId);
+  state.set({ skillId, focusId: at.node.id, openId: null });
+}
+
 /** Which of the guide's three steps the person is on. */
 function guideStep(s) {
   if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported')) return 2;
@@ -282,6 +314,11 @@ state.subscribe((next, prev) => {
     const { cs } = openDraft(next);
     const rev = cs ? review(next.ws, cs, thread.decisions) : null;
     talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale) });
+
+    marks = cs ? impact(next.ws, cs, thread.decisions) : new Map();
+    map.setMarks(new Map([...marks].map(([id, m]) => [id, { kind: m.kind, rejected: m.rejected }])));
+    if (cs && markedFor !== cs.id) { markedFor = cs.id; queueMicrotask(() => focusOnMarks(cs.id)); }
+    if (!cs) markedFor = null;
 
     const showChanges = Boolean(rev) || next.ws.history.length > 0;
     if (showChanges !== changesZone.isConnected) {

@@ -404,3 +404,16 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 @media (max-width: 900px) {
   .zones.has-changes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(420px, 62vh) auto auto; grid-template-areas: "map" "talk" "changes"; }
 }
+
+/* ---------- a change list's marks on the map ---------- */
+#map .marked .ring { stroke: var(--mark); stroke-width: 4; opacity: 1; }
+#map .mark { pointer-events: none; }
+#map .mark circle { fill: var(--mark); stroke: var(--mark-ink); stroke-width: 1; }
+#map .mark text { fill: var(--mark-ink); font: 600 10px var(--ui); }
+#map .mark-rejected .mark circle { fill: var(--paper); stroke-dasharray: 2 2; }
+#map .mark-rejected .mark text { fill: var(--ink-2); }
+#map .mark-rejected .ring { stroke-dasharray: 3 3; }
+#map .mark-add .mark circle { stroke-dasharray: 2 2; }
+#map .mark-retire text.label { text-decoration: line-through; }
+.op-card.flash { animation: card-flash 1.2s ease-out; }
+@keyframes card-flash { from { box-shadow: 0 0 0 3px var(--mark); } to { box-shadow: 0 0 0 3px transparent; } }

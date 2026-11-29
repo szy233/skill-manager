@@ -15,6 +15,7 @@ export const T = {
   loadingFailed: '示例没有载入成功。刷新页面再试一次。',
 
   map: {
+    marked: '改动清单会动到这里',
     up: '上一层', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口',
     search: '搜索名称或内容', noResults: '没有找到',
     more: n => `还有 ${n} 个`,

@@ -10,9 +10,11 @@ const GAP_DIR = -Math.PI * 0.75;      // the way back points up-left
 const FONT = { center: '600 15px "Schibsted Grotesk", "PingFang SC", sans-serif', child: '500 13px "Schibsted Grotesk", "PingFang SC", sans-serif',
                grand: '400 11px "Schibsted Grotesk", "PingFang SC", sans-serif', anc: '400 12px "Schibsted Grotesk", "PingFang SC", sans-serif' };
 
+const MARK_GLYPH = { rewrite: '改', merge: '并', add: '＋', retire: '删', move: '移', rename: '名', check: '看' };
+
 /**
  * createMap(svgElement, { onFocus(id), onOpen(id) })
- * Returns { show(tree, focusId, { openId, refIds, kindLabel }), setInset(px), zoomBy(f), fit(), resize(), parentOf(id) }.
+ * Returns { show(tree, focusId, { openId, refs, kindLabel }), setMarks(marks), setInset(px), zoomBy(f), fit(), resize(), parentOf(id) }.
  */
 export function createMap(svgEl, { onFocus, onOpen }) {
   const d3 = window.d3;
@@ -25,7 +27,7 @@ export function createMap(svgEl, { onFocus, onOpen }) {
   const gRoot = svg.append('g');
   const gLinks = gRoot.append('g'), gRefs = gRoot.append('g'), gNodes = gRoot.append('g');
   let W = 900, H = 600, inset = 0;
-  let index = new Map(), focus = null, openId = null, refsRaw = [], refIds = new Set(), page = 0, positions = new Map(), lastR = 250, extent = { x0: -400, x1: 400, y0: -300, y1: 300 }, kindLabel = () => '';
+  let index = new Map(), focus = null, openId = null, refsRaw = [], refIds = new Set(), marksRaw = new Map(), page = 0, positions = new Map(), lastR = 250, extent = { x0: -400, x1: 400, y0: -300, y1: 300 }, kindLabel = () => '';
 
   // Trackpad conventions: two-finger scroll pans, pinch zooms around the fingers; drag pans for a mouse.
   const zoom = d3.zoom().scaleExtent([0.35, 2.5]).clickDistance(5)
@@ -181,6 +183,16 @@ export function createMap(svgEl, { onFocus, onOpen }) {
     const onScreen = new Set(items.map(it => it.id));
     const standIn = id => { for (let e = index.get(id); e; e = index.get(e.parentId)) if (onScreen.has(e.node.id)) return e.node.id; return null; };
     refIds = new Set(refsRaw.map(standIn).filter(Boolean));
+    // A change list's marks: on the bubble itself, or counted on the nearest ancestor that is drawn.
+    const markAt = new Map();
+    for (const [id, m] of marksRaw) {
+      const at = standIn(id);
+      if (!at) continue;
+      const cur = markAt.get(at) || { kind: null, rejected: true, inside: 0 };
+      if (at === id) cur.kind = m.kind; else cur.inside += 1;
+      cur.rejected = cur.rejected && m.rejected;
+      markAt.set(at, cur);
+    }
     const prev = positions;
     const from = it => prev.get(it.id) || prev.get(it.parent) || (it.child && prev.get(it.child)) || { x: 0, y: 0, r: 0 };
     const dur = animate && !reduce ? 420 : 0;
@@ -201,11 +213,20 @@ export function createMap(svgEl, { onFocus, onOpen }) {
     ent.append('text').attr('class', 'count').attr('text-anchor', 'middle').attr('dy', 4);
     ent.append('text').attr('class', 'label');
     ent.append('title');
+    const badge = ent.append('g').attr('class', 'mark');
+    badge.append('circle').attr('r', 9);
+    badge.append('text').attr('text-anchor', 'middle').attr('dy', 3.5);
 
     const all = ent.merge(sel);
     all.attr('class', d => ['node', d.role, d.n.children.length ? 'branch' : 'leaf', `layer-${d.n.layer}`,
-                            d.id === openId ? 'open' : '', refIds.has(d.id) ? 'refhit' : ''].filter(Boolean).join(' '))
-      .attr('data-id', d => d.id).attr('data-kind', d => d.n.kind).attr('aria-label', d => d.n.name);
+                            d.id === openId ? 'open' : '', refIds.has(d.id) ? 'refhit' : '',
+                            markAt.has(d.id) ? 'marked' : '', markAt.has(d.id) && markAt.get(d.id).rejected ? 'mark-rejected' : '',
+                            markAt.has(d.id) && markAt.get(d.id).kind ? `mark-${markAt.get(d.id).kind}` : ''].filter(Boolean).join(' '))
+      .attr('data-id', d => d.id).attr('data-kind', d => d.n.kind).attr('data-mark', d => (markAt.has(d.id) ? markAt.get(d.id).kind || 'inside' : null))
+      .attr('aria-label', d => (markAt.has(d.id) ? `${d.n.name}（${T.map.marked}）` : d.n.name));
+    all.select('g.mark').style('display', d => (markAt.has(d.id) ? null : 'none'))
+      .attr('transform', d => `translate(${d.r * 0.72 + 5},${-(d.r * 0.72 + 5)})`)
+      .select('text').text(d => { const m = markAt.get(d.id); return !m ? '' : m.kind ? MARK_GLYPH[m.kind] || '·' : String(m.inside); });
     all.select('title').text(d => d.n.name);
     all.select('text.count').text(d => (d.role === 'child' && d.n.children.length && !items.some(x => x.parent === d.id)) ? d.n.children.length : d.role === 'more' ? '…' : '');
     all.select('text.label').style('opacity', 0).each(function (d) {
@@ -274,6 +295,8 @@ export function createMap(svgEl, { onFocus, onOpen }) {
       index = next; focus = target; openId = open; refsRaw = refs; kindLabel = label;
       draw(positions.size > 0);
     },
+    /** Marks for a change list: Map<nodeId, { kind, rejected }>. Redraws when a tree is shown. */
+    setMarks(marks) { marksRaw = marks || new Map(); if (focus) draw(false); },
     setInset(px) { if (px !== inset) { inset = px; if (focus) fit(reduce ? 0 : 200); } },
     zoomBy(f) { svg.transition('zoom').duration(reduce ? 0 : 160).call(zoom.scaleBy, f, [(W - inset) / 2, H / 2]); },
     fit: () => fit(reduce ? 0 : 200),

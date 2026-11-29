@@ -917,8 +917,53 @@ def test_changes(browser):
     dark.close()
 
 
+def test_impact_on_map(browser):
+    context, page = analysed(browser, "MERGE_5_6")
+    five, six = 'reading-notes.skill/steps#5', 'reading-notes.skill/steps#6'
+    page.wait_for_selector(f'#map g.node.center:not(.leaving)[data-id="reading-notes.skill/steps"]')
+    check("a new change list brings the map to the section it touches", True)
+    marks = page.locator("#map g.node.marked:not(.leaving)").evaluate_all("els => els.map(e => [e.dataset.id, e.dataset.mark])")
+    check("both merged steps carry a mark", sorted(m for m in marks if m[1] == "merge") == sorted([[five, "merge"], [six, "merge"]]), str(marks))
+    check("what Claude said to re-read is marked where it lives", ["reading-notes.limits", "inside"] in marks or any(m[1] == "check" for m in marks), str(marks))
+    check("a mark is a glyph on the bubble", page.locator(f'#map g.node[data-id="{five}"] .mark text').text_content() == "并")
+    page.locator("#zone-changes .zone-body").evaluate("e => e.scrollTop = e.scrollHeight")
+    press(page, five)
+    page.wait_for_selector("#zone-changes .op-card.flash")
+    seen = page.evaluate("(() => { const c = document.querySelector('#zone-changes .op-card').getBoundingClientRect(), z = document.querySelector('#zone-changes .zone-body').getBoundingClientRect(); return c.top >= z.top - 1 && c.top < z.bottom; })()")
+    check("clicking a marked bubble brings its card into view instead of covering it", seen and page.locator("#drawer:not([hidden])").count() == 0)
+    page.locator('#zone-changes .op-card .reject').click()
+    check("a rejected op's mark is hollow", page.locator(f'#map g.node.marked.mark-rejected:not(.leaving)[data-id="{five}"]').count() == 1)
+    page.locator('#zone-changes .op-card .accept').click()
+    check("and solid again when accepted", page.locator("#map g.node.mark-rejected:not(.leaving)").count() == 0)
+    page.locator("#map-up").click()
+    page.wait_for_selector('#map g.node.center:not(.leaving)[data-id="reading-notes"]')
+    page.wait_for_timeout(500)
+    count = page.locator('#map g.node[data-id="reading-notes.skill/steps"] .mark text')
+    check("from further out, the section shows how many marks it holds", count.count() == 1 and count.text_content().isdigit() and int(count.text_content()) >= 2, count.text_content() if count.count() else "none")
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("after landing no mark remains", page.locator("#map g.node.marked:not(.leaving)").count() == 0 and page.locator("#map g.mark:visible").count() == 0)
+    context.close()
+
+    # sixty ops on the 5,000-unit fixture
+    many = {"say": "ok", "ops": [{"op": "rewrite", "target": f"big.skill/section-{1 + i // 10}#{1 + i % 10}", "why": "w", "new_text": f"{1 + i % 10}. Rule {i}, shorter."} for i in range(60)]}
+    context = new_context(browser, example="big.json")
+    context.add_init_script("window.__replies = " + json.dumps([{"text": many}]) + ";")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page, text="shorten sixty rules")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card", timeout=15000)
+    check("a large skill is analysed by outline and tools", page.evaluate("window.__sampleOpts[0].tools") == ["read_unit", "search"])
+    took = page.evaluate("""async () => { const t0 = performance.now(); document.querySelector('#accept-all').click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return performance.now() - t0; }""")
+    check("sixty ops on 5,000 units: a decision redraws within 300 ms", took < 300, f"{took:.0f} ms")
+    check("and every one may land", "落地 60 处" in page.locator("#land").inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)
