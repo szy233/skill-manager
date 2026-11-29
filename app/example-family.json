@@ -1,7 +1,7 @@
 {
  "format": "skill-bubble/bundle@1",
  "exported": "2026-01-01T00:00:00Z",
- "tool": "0.5.0",
+ "tool": "0.6.0",
  "files": {
   "book-notes/SKILL.md": {
    "text": "---\nname: book-notes\ndescription: >-\n  Write a note on a book the user has read or is reading: what it argues, the\n  passages worth keeping, and what to do with it. Use when the user finishes a\n  book, a long chapter or an essay collection and wants it captured.\n---\n# Book notes\n\nA book note is for the reader who will open it a year from now and needs the book's argument in five minutes. It follows `note-basics` for dates, quotes, file names and tags.\n\n## Steps\n\n1. Write the date, the title, the author and the edition you read, as `note-basics` says for the first line and the file name.\n2. State the book's main argument in two sentences at most.\n3. List the three to five claims that carry the argument, each with the chapter it comes from.\n4. Keep the passages worth rereading, quoted the way `note-basics` says, with their page numbers.\n5. Write what you disagree with and why, even if it is only one line.\n6. Finish with what the book changes for you: a habit, a decision, a book to read next.\n\n## Length\n\n- Follow the limits in `references/length.md`.\n"
