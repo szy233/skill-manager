@@ -1,8 +1,11 @@
 // Boot and wiring: one state, and views that redraw from it.
 
-import { importBundle } from '../core/index.js';
+import { importBundle, openWorkspace } from '../core/index.js';
 import { createState } from './state.js';
-import { renderBar, renderNotices } from './chrome.js';
+import { renderBar, renderNotices, openDialog, closeDialog } from './chrome.js';
+import { readEntries } from './intake.js';
+import { entriesFromFiles, entriesFromDrop } from './files.js';
+import { connect, createSaver } from './persist.js';
 import { createMap } from './map.js';
 import { renderPanel } from './panel.js';
 import { h, fill } from './dom.js';
@@ -10,7 +13,7 @@ import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 
 const el = id => document.getElementById(id);
-const state = createState({ ws: null, source: 'example', notices: [], skillId: null, focusId: null, openId: null });
+const state = createState({ ws: null, source: 'example', suggestions: [], guideDone: false, notices: [], skillId: null, focusId: null, openId: null });
 
 // ---------- actions ----------
 /** Show a node wherever it is: switch to its skill, focus the bubble that holds it, open its card. */
@@ -23,7 +26,7 @@ function reveal(id) {
   state.set({ skillId, focusId: entry.node.children.length ? id : entry.parentId || id, openId: id });
 }
 const actions = {
-  onSwitch() {},
+  onSwitch: () => openSwitcher(),
   onHelp() {},
   focus: id => state.set({ focusId: id }),
   open: id => state.set({ openId: id }),
@@ -94,16 +97,136 @@ state.subscribe((next, prev) => {
 });
 
 /** Put a workspace on screen, starting at its first skill. */
-function showWorkspace(ws, source) {
+function showWorkspace(ws, source, more = {}) {
   const first = ws.tree.children[0];
-  state.set({ ws, source, skillId: first ? first.id : null, focusId: first ? first.id : null, openId: null });
+  state.set({ ws, source, skillId: first ? first.id : null, focusId: first ? first.id : null, openId: null, ...more });
 }
 
+// ---------- notices ----------
+function setNotice(notice) {
+  const rest = state.get().notices.filter(n => n.id !== notice.id);
+  state.set({ notices: [...rest, notice] });
+}
+function dropNotice(match) {
+  const keep = state.get().notices.filter(n => !(typeof match === 'string' ? n.id === match : match(n)));
+  if (keep.length !== state.get().notices.length) state.set({ notices: keep });
+}
+
+// ---------- keeping the session between visits ----------
+let saver = null, unsaved = false, storeNoticeDismissed = false, exampleText = '';
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone }; };
+/** Call after any change to the session. Before the store is known the change is remembered and saved once it is. */
+function persist() { if (saver) saver.request(); else unsaved = true; }
+
+function onSaveState({ kind, saving, failed }) {
+  document.documentElement.dataset.save = saving ? 'saving' : failed ? 'failed' : 'idle';
+  const { source, suggestions } = state.get();
+  if (kind === 'memory') setNotice({ id: 'store', tone: 'warn', text: T.store.memory });
+  else if (kind === 'browser' && !storeNoticeDismissed && (source === 'own' || suggestions.length))
+    setNotice({ id: 'store', text: T.store.browser, dismiss: () => { storeNoticeDismissed = true; dropNotice('store'); } });
+  else dropNotice('store');
+  if (failed && !saving) setNotice({ id: 'save-failed', tone: 'warn', text: T.store.saveFailed, action: { label: T.store.retry, run: persist } });
+  else if (!failed) dropNotice('save-failed');
+}
+
+function showLoadFailure(error) {
+  const detail = [error.code, error.message, ...(error.missing || [])].filter(Boolean).join('\n');
+  const notice = label => ({ id: 'load-failed', tone: 'warn', text: T.store.loadFailed, dismiss: () => dropNotice('load-failed'),
+    action: { label, run: async () => { try { await navigator.clipboard.writeText(detail); setNotice(notice(T.store.copied)); } catch { /* no clipboard here: the button stays as it was */ } } } });
+  setNotice(notice(T.store.copyDetail));
+}
+
+// ---------- bringing in a skill ----------
+/** Replace what is on screen. Suggestions belong to the workspace they were written for, so they go with it. */
+function replaceWith(ws, source, notes) {
+  closeDialog();
+  showWorkspace(ws, source, { suggestions: [] });
+  dropNotice(n => n.id.startsWith('intake-'));
+  notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
+  persist();
+}
+
+function askReplace(then) {
+  const names = state.get().ws.tree.children.map(s => s.name).join('、');
+  openDialog({ title: T.switcher.replaceTitle, content: [
+    h('p', {}, T.switcher.replaceBody(names)),
+    h('div', { class: 'dialog-actions' },
+      h('button', { type: 'button', class: 'quiet', id: 'cancel-replace', onclick: closeDialog }, T.switcher.cancel),
+      h('button', { type: 'button', id: 'confirm-replace', onclick: then }, T.switcher.confirm)),
+  ] });
+}
+const replaceCarefully = (ws, source, notes) => {
+  const put = () => replaceWith(ws, source, notes);
+  if (state.get().source === 'own') askReplace(put); else put();
+};
+
+function openSwitcher(problem = '') {
+  const status = h('p', { class: 'dialog-error', role: 'alert' }, problem);
+  const picker = (id, attrs) => h('input', { type: 'file', id, hidden: true, ...attrs,
+    onchange: e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) take(() => entriesFromFiles(files)); } });
+  const folder = picker('pick-folder', { webkitdirectory: '' });
+  const file = picker('pick-file', { accept: '.zip,.skill,.json' });
+  openDialog({ title: T.switcher.title, content: [
+    h('p', {}, T.switcher.how),
+    h('div', { class: 'dialog-actions dialog-actions-start' },
+      h('button', { type: 'button', onclick: () => folder.click() }, T.switcher.pickFolder),
+      h('button', { type: 'button', onclick: () => file.click() }, T.switcher.pickFile),
+      folder, file),
+    h('p', { class: 'dialog-note' }, T.switcher.scope),
+    status,
+    h('div', { class: 'dialog-actions' },
+      state.get().source === 'own'
+        ? h('button', { type: 'button', class: 'quiet', id: 'back-to-example', onclick: () => replaceCarefully(importBundle(exampleText), 'example', []) }, T.switcher.backToExample)
+        : null,
+      h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close)),
+  ] });
+}
+
+/** Read what the person handed over. A refusal leaves everything as it was and says why, in the dialog. */
+async function take(getEntries) {
+  const refuse = message => {
+    const shown = document.querySelector('#dialog-root .dialog-error');
+    if (shown) shown.textContent = message; else openSwitcher(message);
+  };
+  let read;
+  try { read = readEntries(await getEntries()); } catch { return refuse(T.intake.unreadable); }
+  if (!read.ok) return refuse(read.message);
+  let ws;
+  try { ws = read.kind === 'bundle' ? importBundle(read.text) : openWorkspace({ files: read.files }); }
+  catch (e) { return refuse(T.intake.broken(e.message)); }
+  if (!ws.tree.children.length) return refuse(T.intake.empty);
+  replaceCarefully(ws, 'own', read.notes);
+}
+
+let dragDepth = 0;
+const dropHint = h('div', { class: 'drop-hint', hidden: true }, h('p', {}, T.switcher.dropHere));
+document.body.append(dropHint);
+const carriesFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+document.addEventListener('dragenter', e => { if (carriesFiles(e)) { dragDepth += 1; dropHint.hidden = false; } });
+document.addEventListener('dragleave', e => { if (carriesFiles(e) && --dragDepth <= 0) { dragDepth = 0; dropHint.hidden = true; } });
+document.addEventListener('dragover', e => { if (carriesFiles(e)) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (!carriesFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0; dropHint.hidden = true;
+  const dropped = entriesFromDrop(e.dataTransfer);                // read the handles now: they are gone after this tick
+  take(() => dropped);
+});
+
+// ---------- boot: the example at once, then whatever was saved ----------
 map.resize();
+document.documentElement.dataset.save = 'saving';
 try {
-  const text = await (await fetch('app/example.json')).text();
-  showWorkspace(importBundle(text), 'example');
+  exampleText = await (await fetch('app/example.json')).text();
+  showWorkspace(importBundle(exampleText), 'example');
 } catch (e) {
   state.set({ notices: [{ id: 'boot', tone: 'warn', text: T.loadingFailed }] });
   throw e;
 }
+const found = await connect();
+const touched = unsaved;                                           // the person opened something while we waited: that wins
+if (found.error) showLoadFailure(found.error);
+else if (found.session && !touched) showWorkspace(found.session.ws, found.session.source, { suggestions: found.session.suggestions, guideDone: found.session.guideDone });
+saver = createSaver(found, { read: session, onState: onSaveState });
+onSaveState({ kind: saver.kind(), saving: false, failed: false });
+if (touched) saver.request();

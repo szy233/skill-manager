@@ -236,7 +236,172 @@ def test_big_workspace(browser):
     context.close()
 
 
-TESTS = [test_shell, test_map_and_drawer, test_hostile_text, test_big_workspace]
+FIX = ROOT / "test/page/fixtures"
+NO_IDB = "Object.defineProperty(window, 'indexedDB', { value: undefined });"
+
+
+def names(page):
+    return page.locator("#bar .bar-skill-name").all_inner_texts()
+
+
+def give(page, fixture):
+    """Hand a file to the page the way the picker does."""
+    page.locator("#switch-skill").click()
+    page.wait_for_selector("#dialog-root .dialog")
+    page.set_input_files("#pick-file", str(FIX / fixture))
+
+
+def test_own_skill(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.wait_for_selector('html[data-save="idle"]')
+    check("nothing to report on a first visit", page.locator("#notices .notice").count() == 0, page.locator("#notices").inner_text())
+
+    give(page, "not-a-skill.zip")
+    page.wait_for_selector("#dialog-root .dialog-error:not(:empty)")
+    error = page.locator("#dialog-root .dialog-error").inner_text()
+    check("a folder that is not a skill is refused with the reason", "SKILL.md" in error and "skill.md" in error, error)
+    check("and the example stays", names(page) == ["reading-notes"])
+    page.keyboard.press("Escape")
+    check("Escape closes the dialog", page.locator("#dialog-root .dialog").count() == 0)
+
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    check("an archive with two skills opens both", names(page) == ["alpha", "beta"], str(names(page)))
+    check("the example is replaced without a question", page.locator("#dialog-root .dialog").count() == 0)
+    check("a switcher appears", page.locator("#skill-tabs").is_visible() and page.locator("#skill-tabs .tab").count() == 2)
+    note = page.locator("#notices").inner_text()
+    check("what was left out is counted", "1 个文件" in note and "notes-to-self" not in note, note)
+    page.locator('#skill-tabs .tab[data-skill="beta"]').click()
+    page.wait_for_selector('#map g.node.center:not(.leaving)[data-id="beta"]')
+    press(page, "beta.skill/rules")
+    page.wait_for_selector("#drawer:not([hidden])")
+    check("a reference to the other skill is grouped as 交给", "交给" in page.locator("#drawer").inner_text())
+    page.locator("#drawer button.ref-item").first.click()
+    page.wait_for_selector('#map g.node.center:not(.leaving)[data-id="alpha"]')
+    check("and following it switches skill", page.locator('#skill-tabs .tab[aria-pressed="true"]').inner_text() == "alpha")
+    page.wait_for_selector('html[data-save="idle"]')
+
+    page.reload()
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    check("after a reload both are still there", names(page) == ["alpha", "beta"])
+
+    give(page, "second.skill")
+    page.wait_for_selector("#confirm-replace")
+    check("replacing your own skill asks first, naming it", "alpha" in page.locator("#dialog-root .dialog").inner_text())
+    page.locator("#cancel-replace").click()
+    check("declining keeps it", names(page) == ["alpha", "beta"] and page.locator("#dialog-root .dialog").count() == 0)
+    give(page, "second.skill")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("agreeing replaces it", names(page) == ["gamma"])
+
+    page.locator("#switch-skill").click()
+    page.locator("#back-to-example").click()
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="reading-notes"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#bar [data-skill]")
+    check("going back to the example is remembered too", names(page) == ["reading-notes"])
+
+    page.locator("#switch-skill").click()
+    page.set_input_files("#pick-folder", str(FIX / "folder"))
+    page.wait_for_selector('#bar [data-skill="delta"]')
+    check("a picked folder opens", names(page) == ["delta"])
+
+    page.evaluate("""async () => {
+      const bytes = new Uint8Array(await (await fetch('/test/page/fixtures/second.skill')).arrayBuffer());
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'second.skill'));
+      document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }""")
+    page.wait_for_selector("#confirm-replace")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("a file dropped on the page opens too", names(page) == ["gamma"])
+    context.close()
+
+
+def test_storage_fallbacks(browser):
+    # signed out: the database is absent, the browser's own storage takes over
+    context = new_context(browser)
+    page = open_page(context, "nodb")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("without the database the page says where things are kept", "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#bar [data-skill]")
+    check("and keeps them there", names(page) == ["gamma"])
+    context.close()
+
+    # a viewer who may read but not write: the first save is refused, the browser takes over
+    context = new_context(browser)
+    page = open_page(context, "failwrite")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("a refused save falls back to the browser", names(page) == ["gamma"] and "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("and the next visit finds it there, though the database is empty", names(page) == ["gamma"], str(names(page)))
+    context.close()
+
+    # neither works: say so, keep the page working, offer to try again
+    context = new_context(browser)
+    context.add_init_script(NO_IDB)
+    page = open_page(context, "failwrite")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#notices [data-notice="save-failed"]')
+    failed = page.locator('#notices [data-notice="save-failed"]')
+    check("when nothing can be saved the page says so", "没有保存成功" in failed.inner_text() and failed.locator("button").count() >= 1)
+    check("and what is on screen stays", names(page) == ["gamma"])
+    context.close()
+
+    context = new_context(browser)
+    context.add_init_script(NO_IDB)
+    page = open_page(context, "nodb")
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("no storage at all: this visit only", "仅本次有效" in page.locator('#notices [data-notice="store"]').inner_text())
+    context.close()
+
+    # a store that never answers: the example is there at once, and the page stops waiting after ten seconds
+    context = new_context(browser)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: failures.append(f"page error: {e}"))
+    page.clock.install()
+    page.goto(ORIGIN + "/#slowdb")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    check("a silent database does not hold up the example", names(page) == ["reading-notes"])
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.clock.run_for(11000)
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("after ten seconds the page stops waiting and keeps what was opened meanwhile", names(page) == ["gamma"] and "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    context.close()
+
+    # a saved workspace with a piece missing
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_function("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db') || '{}')).some(k => k.endsWith('/ws.meta'))")
+    page.evaluate("""() => { const all = JSON.parse(localStorage.getItem('mock-claude-db')); const k = Object.keys(all).find(k => k.includes('/ws.f.')); delete all[k]; localStorage.setItem('mock-claude-db', JSON.stringify(all)); }""")
+    page.reload()
+    page.wait_for_selector('#notices [data-notice="load-failed"]')
+    check("a damaged save opens the example and says so", names(page) == ["reading-notes"] and "读不出来" in page.locator('#notices [data-notice="load-failed"]').inner_text())
+    context.close()
+
+
+TESTS = [test_shell, test_map_and_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

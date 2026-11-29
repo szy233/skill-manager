@@ -20,3 +20,22 @@ const sections = Array.from({ length: 50 }, (_, s) =>
   `## Section ${s + 1}\n\n` + Array.from({ length: 100 }, (_, r) => `${r + 1}. Rule ${s + 1}.${r + 1} says to do thing ${s * 100 + r} carefully.`).join('\n'));
 await writeFile(new URL('big.json', out), bundle([['big/SKILL.md', '# Big\n\nIntro.\n\n' + sections.join('\n\n') + '\n']]));
 console.log('fixtures written');
+
+// Archives for the "bring your own skill" checks.
+const { default: JSZip } = await import('jszip');
+const zip = async (name, entries) => {
+  const z = new JSZip();
+  for (const [path, text] of entries) z.file(path, text);
+  await writeFile(new URL(name, out), await z.generateAsync({ type: 'uint8array' }));
+};
+await zip('two-skills.zip', [
+  ['pack/alpha/SKILL.md', '---\nname: alpha\ndescription: First of two.\n---\n# Alpha\n\n## Rules\n\n- Read `references/a.md` first.\n- Then hand over to `beta`.\n'],
+  ['pack/alpha/references/a.md', '# A\n\n- One.\n- Two.\n'],
+  ['pack/beta/SKILL.md', '---\nname: beta\ndescription: Second of two.\n---\n# Beta\n\n## Rules\n\n- Finish what `alpha` started.\n'],
+  ['pack/notes-to-self.md', 'not part of any skill'],
+]);
+await zip('not-a-skill.zip', [['notes/skill.md', '# lower-case name\n'], ['notes/other.md', 'x']]);
+await zip('second.skill', [['gamma/SKILL.md', '---\nname: gamma\ndescription: Another one.\n---\n# Gamma\n\n- Only rule.\n']]);
+await mkdir(new URL('folder/delta/references/', out), { recursive: true });
+await writeFile(new URL('folder/delta/SKILL.md', out), '---\nname: delta\ndescription: From a folder.\n---\n# Delta\n\n- See `references/d.md`.\n');
+await writeFile(new URL('folder/delta/references/d.md', out), '# D\n\n- Detail.\n');

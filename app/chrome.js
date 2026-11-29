@@ -46,3 +46,45 @@ export function renderNotices(root, notices) {
       n.action ? h('button', { type: 'button', class: 'link', onclick: n.action.run }, n.action.label) : null,
       n.dismiss ? h('button', { type: 'button', class: 'link', 'aria-label': T.dismiss, onclick: n.dismiss }, T.dismiss) : null)));
 }
+
+// ---------- dialogs ----------
+let closeCurrent = null;
+export const dialogIsOpen = () => closeCurrent !== null;
+export function closeDialog() { if (closeCurrent) closeCurrent(); }
+
+/**
+ * Open the page's one dialog. `content` is a list of nodes; returns { body, close }.
+ * Escape and a click outside close it. Opening a dialog while one is open replaces it.
+ */
+export function openDialog({ title, content, onClose }) {
+  if (closeCurrent) closeCurrent();
+  const root = document.getElementById('dialog-root');
+  const opener = document.activeElement;
+  const body = h('div', { class: 'dialog-body' }, content);
+  const box = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dialog-title', tabindex: '-1' },
+    h('h3', { id: 'dialog-title' }, title), body);
+  const backdrop = h('div', { class: 'dialog-backdrop' }, box);
+  const close = () => {
+    if (closeCurrent !== close) return;
+    closeCurrent = null;
+    backdrop.remove();
+    document.removeEventListener('keydown', onKey, true);
+    if (opener && opener.focus) opener.focus();
+    if (onClose) onClose();
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+    if (e.key !== 'Tab') return;                                   // keep the keyboard inside the dialog
+    const stops = [...box.querySelectorAll('button:not([disabled]), input:not([hidden]), textarea, a[href]')];
+    if (!stops.length) return;
+    const first = stops[0], last = stops[stops.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) close(); });
+  document.addEventListener('keydown', onKey, true);
+  closeCurrent = close;
+  root.append(backdrop);
+  box.focus();
+  return { body, close };
+}
