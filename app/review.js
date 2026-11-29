@@ -9,6 +9,8 @@ import { renameScan } from '../core/splice.js';
 import { isUnit, walk } from '../core/graph.js';
 import { crumbsOf, whereOf, wordsBelow } from './viewmodel.js';
 import { T } from './text.js';
+import { newFileUnits } from '../core/newfile.js';
+import { bodyOf } from '../core/words.js';
 
 const textOf = n => {
   if (n.text != null && n.text !== '') return n.text;
@@ -26,7 +28,7 @@ const messageFor = issue => (T.review.issue[issue.code] || T.review.issue.other)
 const goneSince = (ws, op) => ['target', 'into', 'parent'].filter(k => op.seen && typeof op.seen[k] === 'string' && typeof op[k] === 'string' && !resolveId(ws, op[k])).map(k => op[k]);
 const isStale = (ws, op, found) => found.issues.some(x => x.code === 'stale_target') || (found.issues.some(x => x.code === 'unknown_id') && goneSince(ws, op).length > 0);
 
-function cardFor(ws, op, found, decisions) {
+function cardFor(ws, op, found, decisions, cs) {
   const node = key => resolveId(ws, op[key]);
   const before = n => ({ id: n.id, title: n.name, text: textOf(n) });
   const card = {
@@ -52,6 +54,20 @@ function cardFor(ws, op, found, decisions) {
   else if (op.op === 'add' && parent) { card.where = place(ws, parent); if (!dead) card.delta = words(op.new_text); }
   else if (op.op === 'retire' && target) { card.where = place(ws, target); card.before = [before(target)]; if (!dead) card.delta = -sizeOf(target); }
   else if (op.op === 'move' && target) { card.where = place(ws, target); card.before = [before(target)]; if (parent) card.to = place(ws, parent); if (!dead) card.delta = 0; }
+  else if (op.op === 'add_file') {
+    // A whole new file: shown unit by unit, each with the existing units it repeats.
+    card.where = [{ id: null, name: String(op.path || '') }];
+    const label = n => [whereOf(ws, n), n.name].filter(Boolean).join(' · ');
+    if (!dead) {
+      card.delta = words(bodyOf(String(op.new_text)));
+      card.newFile = {
+        path: op.path,
+        units: newFileUnits(ws, op, cs).map(u => ({ key: u.key, name: u.name, text: u.text, words: u.words, fixed: u.fixed, kept: u.kept,
+          near: u.near.map(x => { const n = ws.byId.get(x.id); return { id: x.id, where: n ? label(n) : x.id, ratio: Math.round(x.ratio * 100) }; }) })),
+        routes: (op.routes || []).map(r => { const n = r.unit ? resolveId(ws, r.unit) : null; return { what: r.what, wayLabel: T.changes.way[r.way], unitId: n ? n.id : null, unitWhere: n ? label(n) : (r.unit || '') }; }),
+      };
+    }
+  }
   else if (op.op === 'rename_term' && typeof op.from === 'string' && op.from && !/[\r\n]/.test(op.from)) {
     const hits = [...new Set(renameScan(ws, op.from).map(h => h.node))];
     card.rename = { from: op.from, to: typeof op.to === 'string' ? op.to : '', hits: hits.map(n => ({ id: n.id, where: whereOf(ws, n) })) };
@@ -74,6 +90,7 @@ export function review(ws, cs, decisions = {}) {
       const b = live.budgets.find(x => x.key === key);
       return T.review.aiGrows(b ? b.label : key);
     }
+    if (reason.startsWith('unconfirmed_duplicates:')) return T.review.duplicates;
     return T.review.cannotApply;
   });
   const seen = new Set();
@@ -83,7 +100,7 @@ export function review(ws, cs, decisions = {}) {
   return {
     source: cs.source === 'ai' ? 'ai' : 'human', overs,
     understanding: cs.understanding,
-    ops: cs.ops.map((op, i) => cardFor(ws, op, base.ops[i], decisions)),
+    ops: cs.ops.map((op, i) => cardFor(ws, op, base.ops[i], decisions, cs)),
     budgets: live.budgets.map(b => {
       const ratio = b.cap > 0 ? b.after / b.cap : 0;
       return { label: b.label, before: b.before, after: b.after, cap: b.cap, delta: b.delta, blocked: b.blocked, state: ratio > 1 ? 'over' : ratio >= 0.95 ? 'near' : 'ok' };

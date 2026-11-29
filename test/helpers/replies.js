@@ -126,4 +126,31 @@ export const WITH_ASIDES = {
   check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
 };
 
+// P6: a new skill asked for on the three-skill example. The first reply repeats a rule of note-basics;
+// the second, asked to make it a reference, does.
+const DATE_RULE = 'Put the date the note was written on its first line, in the form 2026-01-31.';
+const recipe = steps => `---\nname: recipe-notes\ndescription: >-\n  Write a note on a recipe the user cooked: what changed, what worked, what to\n  try next. Use when the user shares a recipe they made and wants it kept.\n---\n# Recipe notes\n\nA recipe note keeps what you changed and how it turned out. Quotes, file names and tags follow \`note-basics\`.\n\n## Steps\n\n${steps}`;
+const RECIPE_STEPS = '2. Write the yield, the time and the oven temperature before anything else.\n3. Mark every step you changed from the original, and say why.\n4. Finish with what to try differently next time.\n';
+const recipeOp = steps => ({
+  op: 'add_file', path: 'recipe-notes/SKILL.md', why: '菜谱笔记要记的东西和书、讲座不同，但日期、引用、文件名都和别的笔记一样。',
+  new_text: recipe(steps),
+  routes: [
+    { what: '日期、引用、文件名、标签', way: 'reference', unit: 'note-basics.skill/quoting#1' },
+    { what: '份量、时间、温度', way: 'new' },
+    { what: '改了哪一步、下次怎么做', way: 'new' },
+  ],
+});
+export const NEW_SKILL_DUP = {
+  say: '新建了 recipe-notes，日期、引用和标签沿用 note-basics，只写了菜谱特有的三步。',
+  understanding: '新建一个写菜谱笔记的 skill。',
+  ops: [recipeOp(`1. ${DATE_RULE}\n${RECIPE_STEPS}`)],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+export const NEW_SKILL_REF = {
+  say: '第一步改成了引用 note-basics 的日期规则，其余不变。',
+  understanding: '新建一个写菜谱笔记的 skill。',
+  ops: [recipeOp(`1. Date the note the way \`note-basics\` says.\n${RECIPE_STEPS}`)],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
 export const asText = reply => JSON.stringify(reply);

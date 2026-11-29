@@ -94,3 +94,13 @@ test('a skill below the top folder downloads under its own folder name', () => {
   const b = ws.tree.children.find(s => s.file === 'y/b/SKILL.md');
   assert.deepEqual(skillFiles(ws, b.id).files.map(f => f.path).sort(), ['b/SKILL.md', 'b/references/r.md']);
 });
+
+test('P6: a skill is downloaded with the skills it refers to', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { importBundle } = await import('../core/bundle.js');
+  const { companionsOf } = await import('../app/pack.js');
+  const ws = importBundle(readFileSync(new URL('../app/example-family.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+  const id = name => ws.tree.children.find(s => s.name === name).id;
+  assert.deepEqual(companionsOf(ws, id('book-notes')), [id('note-basics')]);
+  assert.deepEqual(companionsOf(ws, id('note-basics')), []);
+});

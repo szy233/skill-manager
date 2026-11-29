@@ -2,6 +2,7 @@
 // for its owner's own flow. Nothing here writes to the workspace.
 
 import { exportBundle } from '../core/bundle.js';
+import { skillRelations } from '../core/relations.js';
 import { validate } from '../core/validate.js';
 
 const dirOf = skill => (skill.file.endsWith('/SKILL.md') ? skill.file.slice(0, -'/SKILL.md'.length) : '');
@@ -22,6 +23,12 @@ export function skillFiles(ws, skillId) {
   const folder = dir === '' ? safeName(skill.name) : dir.split('/').pop();
   const files = [...ws.files].filter(([path]) => inDir(path, dir)).map(([path, data]) => ({ path: `${folder}/${dir === '' ? path : path.slice(dir.length + 1)}`, data }));
   return { name: skill.name, files };
+}
+
+/** The skills `skillId` refers to, in workspace order: what has to be installed with it. */
+export function companionsOf(ws, skillId) {
+  const to = new Set(skillRelations(ws).links.filter(l => l.from === skillId).map(l => l.to));
+  return ws.tree.children.filter(s => to.has(s.id)).map(s => s.id);
 }
 
 /** The files as one zip archive. */

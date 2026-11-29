@@ -6,7 +6,7 @@ import { h, fill } from './dom.js';
 import { textBlock } from './panel.js';
 import { T } from './text.js';
 
-const GLYPH = { rewrite: '改', merge: '并', add: '＋', retire: '删', move: '移', rename_term: '名' };
+const GLYPH = { rewrite: '改', merge: '并', add: '＋', retire: '删', move: '移', rename_term: '名', add_file: '新' };
 const delta = n => (n === null ? null : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0') ;
 const path = crumbs => crumbs.map(c => c.name).join(' › ');
 
@@ -26,7 +26,7 @@ function markIn(root, words) {
   }
 }
 
-function cardNode(card, { locked }, actions) {
+function cardNode(card, { locked, canAsk }, actions) {
   const target = card.units[0] || (card.before[0] && card.before[0].id) || (card.where.length ? card.where[card.where.length - 1].id : null);
   const where = card.to ? `${path(card.where)} → ${path(card.to)}` : path(card.where);
   const pick = decision => () => actions.decide(card.id, card.decision === decision ? null : decision);
@@ -50,6 +50,27 @@ function cardNode(card, { locked }, actions) {
   if (card.dropped.length) body.push(h('div', { class: 'op-dropped' }, h('p', { class: 'op-label' }, T.changes.droppedTitle),
     h('ul', {}, card.dropped.map(r => h('li', {}, h('span', { class: 'coverage-from' }, r.fromTitle), r.said, h('span', { class: 'dropped-why' }, r.why))))));
   if (card.notes.includes('loosens')) body.push(h('p', { class: 'op-loosens' }, T.changes.loosens));
+  if (card.newFile) {
+    // A new file, unit by unit: the person can drop any unit but the description, and decides on each repeat.
+    const f = card.newFile;
+    body.push(h('div', { class: 'newfile' }, h('p', { class: 'op-label' }, T.changes.newFileTitle),
+      h('ol', { class: 'newfile-units' }, f.units.map(u => {
+        const repeats = u.near.length > 0 && !u.kept;
+        return h('li', { class: 'newfile-unit' + (u.fixed ? ' fixed' : '') + (repeats ? ' repeats' : '') + (u.kept ? ' kept' : ''), dataset: { key: u.key } },
+          h('div', { class: 'newfile-text' }, textBlock(u.text)),
+          u.fixed ? h('p', { class: 'newfile-note' }, T.changes.fixedUnit) : null,
+          u.near.length ? h('p', { class: 'newfile-repeat' }, T.changes.repeats(u.near[0].where, u.near[0].ratio), ' ',
+            h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(u.near[0].id) }, '↗')) : null,
+          u.kept ? h('p', { class: 'newfile-note' }, T.changes.keptNote) : null,
+          h('div', { class: 'newfile-actions' },
+            repeats ? h('button', { type: 'button', class: 'quiet keep-unit', disabled: locked, onclick: () => actions.keepUnit(card.id, u.key) }, T.changes.keepUnit) : null,
+            repeats ? h('button', { type: 'button', class: 'quiet ask-reference', disabled: locked || !canAsk, onclick: () => actions.askReference(u.text, u.near[0].where) }, T.changes.askReference) : null,
+            u.fixed ? null : h('button', { type: 'button', class: 'quiet drop-unit', disabled: locked, onclick: () => actions.dropUnit(card.id, u.key) }, T.changes.dropUnit)));
+      })),
+      f.routes.length ? h('div', { class: 'newfile-routes' }, h('p', { class: 'op-label' }, T.changes.routesTitle),
+        h('ul', {}, f.routes.map(r => h('li', {}, h('span', { class: 'route-way' }, r.wayLabel), ' ', r.what,
+          r.unitWhere ? h('span', { class: 'route-unit' }, ' · ', r.unitId ? h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(r.unitId) }, r.unitWhere) : r.unitWhere) : null)))) : null));
+  }
 
   return h('li', { class: 'op-card', dataset: { op: card.id, status: card.status, decision: card.decision || '', kind: card.op } },
     h('div', { class: 'op-head' },
@@ -123,8 +144,11 @@ export function renderChanges(body, view, actions) {
   if (view.history.length) {
     parts.push(
       view.skills.length ? h('section', { class: 'take' }, h('h3', {}, T.changes.takeTitle),
-        h('div', { class: 'take-row' }, view.skills.map(s => h('button', { type: 'button', class: 'quiet download-skill', dataset: { skill: s.id }, onclick: () => actions.download(s.id) }, T.changes.download(s.file)))),
-        h('p', { class: 'land-note' }, T.changes.takeNote)) : null,
+        h('div', { class: 'take-row' }, view.skills.map(s => [
+          h('button', { type: 'button', class: 'quiet download-skill', dataset: { skill: s.id }, onclick: () => actions.download(s.id) }, T.changes.download(s.file)),
+          s.companions && s.companions.length ? h('button', { type: 'button', class: 'quiet download-set', dataset: { skill: s.id }, onclick: () => actions.downloadSet(s.id) }, T.changes.downloadSet(s.companions.map(c => c.name).join('、'))) : null])),
+        h('p', { class: 'land-note' }, T.changes.takeNote),
+        view.skills.some(s => s.companions && s.companions.length) ? h('p', { class: 'land-note' }, T.changes.setNote) : null) : null,
       h('section', { class: 'history' }, h('h3', {}, T.changes.historyTitle),
         view.tally ? h('p', { class: 'history-tally' }, T.changes.tally(view.tally.human.landed, view.tally.ai.landed)) : null,
         h('ol', {}, view.history.map(e => h('li', { class: 'history-entry', dataset: { entry: e.id, undone: String(Boolean(e.undone)) } },

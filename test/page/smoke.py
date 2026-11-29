@@ -1589,8 +1589,52 @@ def test_relations(browser):
     context.close()
 
 
+def test_new_skill(browser):
+    context, page = analysed(browser, "NEW_SKILL_DUP", text="我想要一个写菜谱笔记的 skill", example="family.json")
+    card = page.locator('#zone-changes .op-card[data-kind="add_file"]')
+    check("a new file is one card, with its path", card.count() == 1 and "recipe-notes/SKILL.md" in card.inner_text() and "新建文件" in card.inner_text())
+    units = card.locator(".newfile-unit")
+    check("the new file is shown unit by unit", units.count() >= 4, str(units.count()))
+    check("the description is marked as one that cannot go", card.locator(".newfile-unit.fixed .drop-unit").count() == 0 and card.locator(".newfile-unit.fixed").count() == 1)
+    dup = card.locator(".newfile-unit.repeats")
+    check("the unit that repeats note-basics is marked, naming where", dup.count() == 1 and "note-basics" in dup.inner_text() and "100%" in dup.inner_text(), dup.inner_text() if dup.count() else "")
+    check("where each part comes from is listed", "引用现有的" in card.locator(".newfile-routes").inner_text() and "新写" in card.locator(".newfile-routes").inner_text())
+    card.locator(".accept").click()
+    check("a repeated unit holds the landing back, and says why", page.locator("#land").is_disabled() and "重复" in page.locator("#zone-changes .blockers").inner_text())
+    before = units.count()
+    third = card.locator(".newfile-unit:not(.fixed):not(.repeats)").last
+    gone = third.locator(".newfile-text").inner_text()
+    third.locator(".drop-unit").click()
+    page.wait_for_function(f"document.querySelectorAll('#zone-changes .newfile-unit').length === {before - 1}")
+    check("a unit can be dropped", gone not in card.inner_text())
+    dup.locator(".keep-unit").click()
+    page.wait_for_selector("#land:not([disabled])")
+    check("keeping the repeat lets the list land", "你决定保留它" in card.inner_text())
+    page.locator("#land").click()
+    page.wait_for_selector("#bar >> text=recipe-notes")
+    check("the new skill is in the workspace, with its own budget", "recipe-notes" in page.locator("#bar").inner_text())
+    sets = page.locator(".download-set")
+    check("a skill that relies on another is offered with it", sets.count() >= 1 and "note-basics" in sets.first.inner_text(), sets.first.inner_text() if sets.count() else "")
+    n0 = page.evaluate("window.__saved.length")
+    page.locator('.download-skill:has-text("recipe-notes") + .download-set').click()
+    page.wait_for_function(f"window.__saved.length === {n0 + 2}")
+    names = page.evaluate("window.__saved.slice(-2).map(s => s.filename)")
+    check("the set comes as one zip per skill", sorted(names) == ["note-basics.zip", "recipe-notes.zip"], str(names))
+    context.close()
+
+    context, page = analysed(browser, "NEW_SKILL_DUP", "NEW_SKILL_REF", text="我想要一个写菜谱笔记的 skill", example="family.json")
+    calls = page.evaluate("window.__sampleCalls")
+    page.locator("#zone-changes .newfile-unit.repeats .ask-reference").click()
+    page.wait_for_function(f"window.__sampleCalls === {calls + 1}")
+    page.wait_for_function("document.querySelectorAll('#zone-changes .newfile-unit').length > 0 && !document.querySelector('#zone-changes .newfile-unit.repeats')")
+    asked = page.evaluate("window.__sampleInputs[window.__sampleInputs.length - 1]")
+    check("asking for a reference sends one turn that names the existing unit", "note-basics" in json.dumps(asked, ensure_ascii=False) and "引用" in json.dumps(asked, ensure_ascii=False))
+    check("and the next list has the reference in place of the repeat", "Date the note the way" in page.locator('#zone-changes .op-card[data-kind="add_file"]').inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

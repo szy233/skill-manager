@@ -219,3 +219,36 @@ test('review fix: the blocker for a file outside every group names the file, and
   assert.deepEqual([d.ops[0].status, d.ops[0].message], ['void', T.review.issue.ai_description()]);
   assert.match(T.review.issue.ai_description(), /描述/);
 });
+
+// ---- P6: a new file in the change list ----
+import { readFileSync as readFile6 } from 'node:fs';
+import { importBundle as importBundle6 } from '../core/bundle.js';
+import { normalizeChangeSet as normalize6 } from '../core/changeset.js';
+import { keepUnits as keep6 } from '../core/newfile.js';
+import { NEW_SKILL_DUP } from './helpers/replies.js';
+const family6 = () => importBundle6(readFile6(new URL('../app/example-family.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+
+test('P6: a new file shows unit by unit, with what each repeats and where its parts come from', () => {
+  const ws0 = family6();
+  const cs = stampChangeSet(ws0, normalize6(NEW_SKILL_DUP, { id: 'cs1', source: 'human', suggestion: '菜谱笔记', created: '2026-01-01T00:00:00Z' }));
+  const ws = { ...ws0, changeSets: [cs] };
+  const r = review(ws, cs, { op1: 'accept' });
+  const c = r.ops[0];
+  assert.equal(c.kindLabel, '新建文件');
+  assert.equal(c.newFile.path, 'recipe-notes/SKILL.md');
+  assert.ok(c.delta > 0);
+  const fixed = c.newFile.units.filter(u => u.fixed);
+  assert.equal(fixed.length, 1, 'the description');
+  const dup = c.newFile.units.filter(u => u.near.length);
+  assert.equal(dup.length, 1);
+  assert.match(dup[0].near[0].where, /^note-basics · Dating and naming/);
+  assert.equal(dup[0].near[0].ratio, 100);
+  assert.deepEqual(c.newFile.routes.map(x => x.wayLabel), ['引用现有的', '新写', '新写']);
+  assert.match(c.newFile.routes[0].unitWhere, /^note-basics · Quoting/);
+  assert.equal(r.canLand, false);
+  assert.ok(r.blockers.some(b => /重复/.test(b)), r.blockers.join('|'));
+  const kept = keep6(cs, 'op1', [dup[0].key]);
+  const r2 = review({ ...ws0, changeSets: [kept] }, kept, { op1: 'accept' });
+  assert.equal(r2.canLand, true, r2.blockers.join('|'));
+  assert.equal(r2.ops[0].newFile.units.find(u => u.key === dup[0].key).kept, true);
+});

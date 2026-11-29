@@ -22,7 +22,8 @@ import { makeHandoff, takeAnswer } from '../core/index.js';
 import { adoptReply } from './analysis.js';
 import { stampChangeSet } from '../core/index.js';
 import { renderChanges } from './changes.js';
-import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
+import { skillFiles, archive, exportAccepted, save, safeName, companionsOf } from './pack.js';
+import { dropUnits, keepUnits } from '../core/newfile.js';
 import { applyChangeSet, undo, validate } from '../core/index.js';
 import { guide, helpContent } from './guide.js';
 import { createMap } from './map.js';
@@ -290,6 +291,15 @@ function openDraft(s = state.get()) {
   return { thread, cs };
 }
 const withThread = (s, thread, more = {}) => ({ threads: putThread(s.threads, thread), ...more });
+/** Change the open draft by the person's hand (dropping or keeping a unit of a new file). */
+function editDraft(fn) {
+  const s = state.get(), { cs } = openDraft(s);
+  if (!cs || s.running) return;
+  let next;
+  try { next = fn(cs); } catch { return; }
+  state.set({ ws: { ...s.ws, changeSets: s.ws.changeSets.map(c => (c.id === cs.id ? next : c)) } });
+  persist();
+}
 
 async function copyText(text, button) {
   try { await navigator.clipboard.writeText(text); if (button) { const was = button.textContent; button.textContent = T.changes.copied; setTimeout(() => { button.textContent = was; }, 1500); } return true; }
@@ -356,6 +366,15 @@ const changeActions = {
   },
   reanalyse: () => analyse(null),
   findOffsets: (label, over) => analyse(T.changes.offsetAsk(label, over)),
+  /** The person's choices on a new file: drop a unit, keep a repeat. Both change the draft, never the skill. */
+  dropUnit: (opId, key) => editDraft(cs => dropUnits(cs, opId, [key])),
+  keepUnit: (opId, key) => editDraft(cs => keepUnits(cs, opId, [key])),
+  askReference: (text, where) => analyse(T.changes.referenceAsk(String(text).replace(/\s+/g, ' ').slice(0, 300), where)),
+  /** A skill and every skill it refers to, one zip each. */
+  async downloadSet(skillId) {
+    const { ws } = state.get();
+    for (const id of [skillId, ...companionsOf(ws, skillId)]) await changeActions.download(id);
+  },
   async download(skillId) {
     const { ws } = state.get();
     const pack = skillFiles(ws, skillId);
@@ -564,7 +583,8 @@ state.subscribe((next, prev) => {
           suggestion: (next.ws.changeSets.find(c => c.id === e.changeSet) || {}).suggestion || '',
           canUndo: !e.undone && inPlace[inPlace.length - 1] === e,
         })),
-        skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip` })),
+        skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip`,
+          companions: companionsOf(next.ws, n.id).map(id => ({ id, name: next.ws.byId.get(id).name })) })),
         tally: tally(next.ws),
         trash: trashList(next.ws, { restored: restoredKeys(next.ws, next.threads) }), trashOpen: next.trashOpen, own: Boolean(thread && thread.restores),
       }, changeActions);
