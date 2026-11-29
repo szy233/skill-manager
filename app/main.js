@@ -30,12 +30,13 @@ import { renderPanel } from './panel.js';
 import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
+import { relationsView, renderRelations } from './relations.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
   ws: null, source: 'example', suggestions: [], threads: [], candidates: [], guideDone: false,   // the session: what is saved
   signals: null, shapeOpen: false, trashOpen: false, panel: null,                          // panel: the open handoff panel { threadId, saved, filename, mode, problem }                                                       // what code found; whether the strip of findings is open
-  notices: [], skillId: null, focusId: null, openId: null,                              // what is on screen
+  notices: [], skillId: null, focusId: null, openId: null, view: 'structure', relLine: null,   // what is on screen; view: 'structure' | 'relations'
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
 });
 
@@ -47,7 +48,7 @@ function reveal(id) {
   if (!skillId) return;
   const entry = outlineIndex(outline(ws, skillId)).get(id);
   if (!entry) return;
-  state.set({ skillId, focusId: entry.node.children.length ? id : entry.parentId || id, openId: id });
+  state.set({ skillId, focusId: entry.node.children.length ? id : entry.parentId || id, openId: id, view: 'structure' });
 }
 let marks = new Map();                                              // what the open change list touches, for the map
 let markedFor = null;                                               // the draft the map was last brought to
@@ -84,7 +85,13 @@ const searchBox = h('input', { type: 'search', id: 'map-search', placeholder: T.
 const searchResults = h('div', { id: 'search-results', class: 'search-results', hidden: true });
 const upButton = h('button', { type: 'button', class: 'quiet', id: 'map-up', onclick: () => { const up = map.parentOf(state.get().focusId); if (up) actions.focus(up); } }, T.map.up);
 const skillTabs = h('div', { class: 'tabs', id: 'skill-tabs', role: 'group', hidden: true });
+// 「结构 | skill 之间」: shown when the workspace holds more than one skill.
+const viewButton = (view, id) => h('button', { type: 'button', class: 'tab', id, 'aria-pressed': String(view === 'structure'), onclick: () => state.set({ view }) }, T.relations.view[view]);
+const viewSwitch = h('div', { class: 'tabs view-switch', id: 'view-switch', role: 'group', 'aria-label': T.relations.aria, hidden: true },
+  viewButton('structure', 'view-structure'), viewButton('relations', 'view-relations'));
+const mapPurpose = document.querySelector('#zone-map .zone-purpose'), structurePurpose = mapPurpose.textContent;
 fill(el('map-tools'),
+  viewSwitch,
   skillTabs,
   h('div', { class: 'search' }, searchBox, searchResults),
   upButton,
@@ -574,6 +581,22 @@ state.subscribe((next, prev) => {
     const skills = next.ws.tree.children;
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
+    viewSwitch.hidden = skills.length < 2;
+    if (skills.length < 2 && next.view !== 'structure') queueMicrotask(() => state.set({ view: 'structure', relLine: null }));
+  }
+  if (next.ws !== prev.ws || next.view !== prev.view || next.relLine !== prev.relLine) {
+    const on = next.view === 'relations';
+    el('zone-map').classList.toggle('relations-on', on);
+    el('relations').hidden = !on;
+    el('map').style.display = on ? 'none' : '';
+    mapPurpose.textContent = on ? T.relations.purpose : structurePurpose;
+    for (const b of viewSwitch.children) b.setAttribute('aria-pressed', String((b.id === 'view-relations') === on));
+    if (on) renderRelations(el('relations'), relationsView(next.ws), {
+      chosen: next.relLine,
+      onLine: key => state.set({ relLine: next.relLine === key ? null : key }),
+      onUnit: id => reveal(id),
+    });
+    else if (prev.view === 'relations') map.resize();
   }
   if (next.ws !== prev.ws) scheduleSignals();
   if (['candidates', 'shapeOpen', 'threadId', 'running', 'ws', 'canCall', 'signals'].some(k => next[k] !== prev[k])) {

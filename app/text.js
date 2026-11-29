@@ -30,6 +30,23 @@ export const T = {
   kind: { skill: 'Skill', file: '文件', script: '脚本', section: '小节', rule: '规则', prose: '正文', table: '表格', code: '代码', frontmatter: '触发描述' },
   layer: { open: '可改', protected: '受保护', record: '记录' },
   // Reference groups: what a unit points at (out), and what points at it (in).
+  relations: {
+    view: { structure: '结构', relations: 'skill 之间' },
+    purpose: '几个 skill 之间谁依赖谁：箭头指向被依赖的基础 skill。',
+    aria: 'skill 之间的关系图',
+    role: { base: '基础', upper: '上层', partner: '搭档', both: '基础，也依赖别人', alone: '独立' },
+    how: '关系是从引用算出来的：只有 A 引用 B，B 就是 A 的基础；互相引用就是搭档。点一条线，看是哪些单元引用了哪些。',
+    none: '这几个 skill 之间没有互相引用。',
+    empty: '工作区里只有一个 skill，没有关系可看。换成一个放了几个 skill 的文件夹，或打开示例「三个相关的 skill」。',
+    notesTitle: '代码注意到的',
+    notes: {
+      both: name => `${name} 既是别的 skill 的基础，又单向依赖另一个 skill：层级超过了两层。`,
+      back: (base, upper, n) => `${base} 看起来是 ${upper} 的基础，却反过来引用了它 ${n} 处。基础 skill 最好不依赖上层的。`,
+      gathered: (from, to, total, n, file) => `${from} 引用 ${to} 的 ${total} 处里，有 ${n} 处落在 ${file}：这个文件也许适合单独做成一个基础 skill。`,
+    },
+    detailTitle: (a, b, both) => (both ? `${a} 和 ${b} 之间的引用` : `${a} 引用 ${b} 的地方`),
+  },
+
   refs: {
     read: { out: '要先读', in: '先读它的' },
     number: { out: '数字来自', in: '用它的数字' },

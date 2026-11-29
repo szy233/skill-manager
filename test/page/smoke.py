@@ -1555,8 +1555,42 @@ def test_help_covers_tidy(browser):
     context.close()
 
 
+def test_relations(browser):
+    context = new_context(browser, example="family.json")
+    page = open_page(context)
+    page.wait_for_selector("#view-switch:not([hidden])")
+    check("with several skills the structure zone offers 「skill 之间」", page.locator("#view-relations").inner_text() == "skill 之间")
+    page.locator("#view-relations").click()
+    page.wait_for_selector("#relations:not([hidden]) .relations-map")
+    check("the map is put away while the relations are shown", not page.locator("#map").is_visible())
+    check("the view shows note-basics as the base", page.locator(".rel-bubble.role-base .rel-name").all_text_contents() == ["note-basics"])
+    check("and the other two as relying on it", sorted(page.locator(".rel-bubble.role-upper .rel-name").all_text_contents()) == ["book-notes", "talk-notes"])
+    check("the zone says what the view is for", "谁依赖谁" in page.locator("#zone-map .zone-purpose").inner_text())
+    picks = page.locator(".rel-pick")
+    check("one line per pair", picks.count() == 2, str(picks.count()))
+    picks.first.click()
+    rows = page.locator(".relations-detail li")
+    check("a line lists which units refer to which", rows.count() >= 1 and "→" in rows.first.inner_text(), rows.first.inner_text() if rows.count() else "")
+    page.locator(".relations-detail .rel-unit").first.click()
+    page.wait_for_selector("#relations", state="hidden")
+    check("a unit in the list opens in the structure, with its card", page.locator("#map").is_visible() and page.locator("#drawer").is_visible())
+    page.locator("#view-relations").click()
+    page.wait_for_selector("#relations:not([hidden])")
+    page.locator("#view-structure").click()
+    check("and back to the structure", page.locator("#map").is_visible() and not page.locator("#relations").is_visible())
+    context.close()
+
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map .node")
+    check("one skill: no relations switch", page.locator("#view-switch").is_hidden())
+    page.locator("#switch-skill").click()
+    check("the switcher offers the three-skill example", page.locator("#open-family").count() == 1)
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

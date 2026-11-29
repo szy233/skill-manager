@@ -489,3 +489,38 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .handoff-file:focus-within .handoff-file-face { outline: 2px solid var(--ink); outline-offset: 2px; }
 #paste-answer { width: 100%; font: 13px/1.5 var(--mono, ui-monospace, monospace); padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); resize: vertical; }
 .turn-via { margin-left: var(--s2); font-size: 12px; }
+
+/* 「skill 之间」: bubbles on the desk, arrows pointing at the skill relied on. The highlighter marks
+   only the line whose references are listed. */
+.relations { position: absolute; inset: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 340px); gap: var(--s4); padding: var(--s4); }
+.relations[hidden] { display: none; }
+.relations-figure { min-width: 0; }
+.relations-map { width: 100%; height: auto; max-height: 100%; }
+.rel-bubble circle { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
+.rel-bubble.role-base circle { stroke-width: 3; }
+.rel-bubble.role-alone circle { stroke-dasharray: 3 4; }
+.rel-name { font: 600 13px var(--ui); fill: var(--ink); }
+.rel-role { font: 400 11px var(--ui); fill: var(--ink-2); }
+.rel-stroke { stroke: var(--ink-2); fill: none; }
+.rel-arrow { fill: var(--ink-2); }
+.rel-hit { stroke: transparent; stroke-width: 18; cursor: pointer; }
+.rel-count { font: 600 12px var(--ui); fill: var(--ink); paint-order: stroke; stroke: var(--desk); stroke-width: 4px; }
+.rel-line.chosen .rel-stroke { stroke: var(--ink); }
+.rel-line.chosen .rel-count { stroke: var(--mark); fill: var(--mark-ink); }
+.relations-side { font: 400 13px/1.5 var(--ui); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: var(--s3) var(--s4); align-self: start; }
+.relations-how { color: var(--ink-2); margin: 0 0 var(--s3); }
+.relations-lines, .relations-notes, .relations-detail ul { list-style: none; margin: 0; padding: 0; }
+.rel-pick { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--rule); padding: var(--s2) 0; cursor: pointer; font: inherit; color: inherit; }
+.rel-pick.chosen .rel-pair { background: var(--mark); color: var(--mark-ink); }
+.rel-pair { font-weight: 600; justify-self: start; padding: 0 2px; }
+.rel-label { color: var(--ink-2); font-size: 12px; }
+.relations-notes { margin-top: var(--s3); }
+.relations-notes li { border-left: 3px solid var(--near); padding-left: var(--s2); margin-top: var(--s2); }
+.relations-detail { margin-top: var(--s4); }
+.relations-detail h3 { font: 600 13px var(--ui); margin: 0 0 var(--s2); }
+.relations-detail li { padding: var(--s1) 0; border-top: 1px solid var(--rule); }
+.rel-unit { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
+.rel-arrow-text { color: var(--ink-2); }
+.relations-empty { color: var(--ink-2); max-width: 46ch; padding: var(--s5); }
+.zone-map.relations-on .zoom, .zone-map.relations-on #map-up, .zone-map.relations-on #skill-tabs, .zone-map.relations-on .search { display: none; }
+@media (max-width: 900px) { .relations { grid-template-columns: 1fr; } }
