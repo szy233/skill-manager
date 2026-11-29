@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { review, impact } from '../app/review.js';
+import { stampChangeSet } from '../core/validate.js';
+import { applyChangeSet } from '../core/apply.js';
+import { openWorkspace } from '../core/workspace.js';
+import { demo } from './helpers/sessions.js';
+import { csOf, rw } from './helpers/cs.js';
+
+const rt = target => ({ op: 'retire', target });
+const withCs = (ws, ops, extra = {}) => { const cs = stampChangeSet(ws, csOf(ops, 'cs1', extra)); return { ws: { ...ws, changeSets: [cs] }, cs }; };
+/** The demo with room in its budget, so that budget is not what a test is about. */
+const roomy = () => { const ws = demo(); return openWorkspace({ ...ws, config: { ...ws.config, budgets: [{ ...ws.config.budgets[0], cap: 200 }] } }); };
+
+test('a rewrite shows where, why, before, after and the word change', () => {
+  const { ws, cs } = withCs(roomy(), [{ ...rw('d.skill/steps#2', '2. Brief.'), why: '更短' }], { understanding: '写短一点' });
+  const r = review(ws, cs, {});
+  const [c] = r.ops;
+  assert.deepEqual([c.id, c.op, c.kindLabel, c.status, c.decision, c.why], ['op1', 'rewrite', '改写', 'ok', null, '更短']);
+  assert.deepEqual(c.where.map(x => x.name), ['demo', 'Steps']);
+  assert.deepEqual(c.before, [{ id: 'd.skill/steps#2', title: c.before[0].title, text: '2. Keep it short.' }]);
+  assert.equal(c.after, '2. Brief.');
+  assert.equal(c.delta, 2 - 4);
+  assert.deepEqual(c.units, ['d.skill/steps#2']);
+  assert.equal(r.understanding, '写短一点');
+  assert.deepEqual([r.accepted, r.canLand], [0, false]);
+  assert.match(r.blockers[0], /还没有采纳/);
+});
+
+test('a merge shows both units before and one after', () => {
+  const { ws, cs } = withCs(roomy(), [{ op: 'merge', target: 'd.skill/steps#3', into: 'd.skill/steps#2', new_text: '2. Keep it short, no shortcuts.' }]);
+  const [c] = review(ws, cs, { op1: 'accept' }).ops;
+  assert.deepEqual(c.before.map(b => b.id), ['d.skill/steps#3', 'd.skill/steps#2']);
+  assert.equal(c.after, '2. Keep it short, no shortcuts.');
+  assert.equal(c.delta, 6 - 4 - 6);
+  assert.equal(c.decision, 'accept');
+});
+
+test('add, retire and move say where they act', () => {
+  const { ws, cs } = withCs(roomy(), [
+    { op: 'add', parent: 'd.skill/steps#3', new_text: '4. One more.' },
+    rt('d.skill/steps#1'),
+    { op: 'move', target: 'd.skill/steps#2', parent: 'd.skill/steps#3' },
+  ]);
+  const [add, retire, move] = review(ws, cs, {}).ops;
+  assert.deepEqual([add.before, add.after, add.delta, add.where.at(-1).name], [[], '4. One more.', 3, 'Steps']);
+  assert.deepEqual([retire.before[0].id, retire.after, retire.delta < 0], ['d.skill/steps#1', null, true]);
+  assert.deepEqual([move.before[0].id, move.delta, move.to.at(-1).name], ['d.skill/steps#2', 0, 'Steps']);
+});
+
+test('a rename lists the places code found', () => {
+  const { ws, cs } = withCs(roomy(), [{ op: 'rename_term', from: 'short', to: 'brief' }]);
+  const [c] = review(ws, cs, {}).ops;
+  assert.deepEqual([c.kindLabel, c.rename.from, c.rename.to, c.delta], ['改名', 'short', 'brief', null]);
+  assert.deepEqual(c.rename.hits.map(h => h.id), ['d.skill/steps#2']);
+  assert.ok(c.rename.hits[0].where.includes('Steps'));
+});
+
+test('an invented id is void with a sentence a person can act on', () => {
+  const { ws, cs } = withCs(roomy(), [rw('d.skill/purpose', 'x')]);
+  const r = review(ws, cs, { op1: 'accept' });
+  assert.deepEqual([r.ops[0].status, r.ops[0].decision, r.ops[0].delta], ['void', null, null]);
+  assert.match(r.ops[0].message, /编号/);
+  assert.deepEqual(r.invalid, ['d.skill/purpose']);
+  assert.deepEqual([r.accepted, r.canLand], [0, false]);
+});
+
+test('protected text is held and cannot count as accepted', () => {
+  const { ws, cs } = withCs(roomy(), [rw('d.skill/fixed', '1. Sometimes do X.'), rw('d.limits#1', '- Max items: 9.')]);
+  const r = review(ws, cs, { op1: 'accept', op2: 'accept' });
+  assert.deepEqual(r.ops.map(c => [c.status, c.decision]), [['held', null], ['held', null]]);
+  assert.match(r.ops[0].message, /受保护/);
+  assert.match(r.ops[1].message, /主人/);
+  assert.deepEqual([r.accepted, r.canLand], [0, false]);
+});
+
+test('accepted ops that push a full group over block landing and say which group', () => {
+  const ws0 = demo();                                                 // cap 27
+  const room = ws0.budgets[0].cap - ws0.budgets[0].now;
+  const long = '4. ' + 'more words here '.repeat(Math.ceil((room + 6) / 3)).trim();
+  const { ws, cs } = withCs(ws0, [{ op: 'add', parent: 'd.skill/steps#3', new_text: long }, rw('d.skill/steps#2', '2. Brief.')]);
+  const both = review(ws, cs, { op1: 'accept', op2: 'accept' });
+  assert.equal(both.canLand, false);
+  assert.ok(both.budgets[0].blocked && both.budgets[0].state === 'over' && both.budgets[0].after > both.budgets[0].cap);
+  assert.match(both.blockers.join(' '), /SKILL\.md.*超出/);
+  // rejecting the op that overshoots lets the rest land
+  const one = review(ws, cs, { op1: 'reject', op2: 'accept' });
+  assert.deepEqual([one.canLand, one.accepted, one.blockers], [true, 1, []]);
+  assert.equal(one.budgets[0].delta, -2);
+  assert.equal(one.ops[0].decision, 'reject');
+});
+
+test('ripple lists units that point at changed text and were not mentioned', () => {
+  const { ws, cs } = withCs(roomy(), [rw('d.skill/steps#2', '2. Brief.')]);            // limits#2 says "see rule 2"
+  const r = review(ws, cs, { op1: 'accept' });
+  assert.deepEqual(r.ripple.map(x => x.id), ['d.limits#2']);
+  assert.ok(r.ripple[0].where.includes('limits'));
+  const said = withCs(roomy(), [rw('d.skill/steps#2', '2. Brief.')], { check: ['d.limits#2', 'd.nothing'] });
+  const r2 = review(said.ws, said.cs, { op1: 'accept' });
+  assert.deepEqual([r2.ripple, r2.check.map(x => x.id), r2.invalid], [[], ['d.limits#2'], ['d.nothing']]);
+});
+
+test('what Claude set aside is passed through as text', () => {
+  const { ws, cs } = withCs(roomy(), [], {
+    blocked: [{ target: 'd.skill/fixed', why: '受保护' }, { target: 'nowhere', why: 'x' }], remaining: ['later'],
+    for_memory: [{ text: '我喜欢短句', why: '个人偏好' }], handoff: true, confidence: 'low',
+  });
+  const r = review(ws, cs, {});
+  assert.deepEqual(r.blocked.map(b => [b.id, b.why]), [['d.skill/fixed', '受保护'], [null, 'x']]);
+  assert.equal(r.blocked[1].where, 'nowhere');
+  assert.deepEqual([r.remaining, r.memory, r.handoff, r.confidence], [['later'], [{ text: '我喜欢短句', why: '个人偏好' }], true, 'low']);
+});
+
+test('an op written before its unit changed is counted stale', () => {
+  const ws0 = roomy();
+  const first = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Brief.')], 'cs1'));
+  const later = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Tiny.'), rw('d.skill/steps#1', '1. Read limits.')], 'cs2'));
+  const landed = applyChangeSet({ ...ws0, changeSets: [first, later] }, 'cs1', { decisions: { op1: 'accept' }, today: '2026-01-02' });
+  const r = review(landed, landed.changeSets.find(c => c.id === 'cs2'), { op1: 'accept', op2: 'accept' });
+  assert.equal(r.stale, 1);
+  assert.deepEqual(r.ops.map(c => c.status), ['void', 'ok']);
+  assert.match(r.ops[0].message, /已经变了/);
+  assert.equal(r.accepted, 1);
+});
+
+test('impact marks parents for adds, lists every op on a node, and flags rejected ones', () => {
+  const { ws, cs } = withCs(roomy(), [
+    rw('d.skill/steps#2', '2. Brief.'),
+    { op: 'add', parent: 'd.skill/steps#2', new_text: '2a. And clear.' },
+    rt('d.skill/steps#3'),
+    rw('d.skill/purpose', 'x'),
+  ], { check: ['d.skill/steps#1'] });
+  const marks = impact(ws, cs, { op3: 'reject' });
+  assert.deepEqual(marks.get('d.skill/steps#2'), { kind: 'rewrite', ops: ['op1', 'op2'], rejected: false });
+  assert.deepEqual(marks.get('d.skill/steps#3'), { kind: 'retire', ops: ['op3'], rejected: true });
+  assert.deepEqual(marks.get('d.skill/steps#1'), { kind: 'check', ops: [], rejected: false });
+  assert.deepEqual(marks.get('d.limits#2'), { kind: 'check', ops: [], rejected: false }, 'ripple');
+  assert.equal(marks.has('d.skill/purpose'), false);
+  const alone = withCs(roomy(), [{ op: 'add', parent: 'd.skill/steps', new_text: '4. Last.' }]);
+  assert.equal(impact(alone.ws, alone.cs, {}).get('d.skill/steps').kind, 'add');
+});

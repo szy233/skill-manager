@@ -24,8 +24,12 @@ function ancestors(ws, node) {
 const kindLabel = n => T.kind[n.kind === 'block' ? n.bkind : n.kind] || n.kind;
 const wordsBelow = n => { let w = 0; walk(n, c => { if (isUnit(c)) w += c.words || 0; }); return w; };
 
+/** The nodes above `node`, outermost first, as { id, name }. */
+export const crumbsOf = (ws, node) => ancestors(ws, node).map(a => ({ id: a.id, name: a.name }));
+export { wordsBelow };
+
 /** "<skill> · <nearest section>", or the file's name when no section holds the node. */
-function whereOf(ws, node) {
+export function whereOf(ws, node) {
   const chain = ancestors(ws, node);
   if (!chain.length) return '';
   const skill = chain[0].name;
