@@ -190,3 +190,35 @@ test('stop works even when the platform does not reject at abort, and a late rep
   assert.ok(Date.now() - t0 < 120, 'returns at the stop, not when the reply comes');
   assert.deepEqual([r.outcome, r.thread.turns.at(-1).error, r.ws === ws], ['error', 'cancelled', true]);
 });
+
+// ---- P4
+import { TIDY, WITH_ASIDES } from './helpers/replies.js';
+import { findSignals } from '../core/signals.js';
+const repetitive = () => importBundle(readFileSync(new URL('../app/example-repetitive.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+
+test('a tidy turn yields an AI change set; its add is void and its evidence is checked', async () => {
+  const ws = repetitive();
+  const thread = newThread({ id: 'tidy1', text: '整理这个 skill', at: 'T0' }, { kind: 'tidy' });
+  const sample = fakeSample([{ text: asText(TIDY) }]);
+  const r = await runTurn({ sample, ws, thread, now, signals: findSignals(ws) });
+  assert.equal(r.outcome, 'draft');
+  const cs = draftOf(r.thread, r.ws);
+  assert.equal(cs.source, 'ai');
+  const v = validate(r.ws, cs);
+  assert.deepEqual(v.ops.map(o => [o.status, o.issues.map(x => x.code)]), [['ok', []], ['ok', []], ['ok', []], ['void', ['ai_add']]]);
+  assert.match(sample.seen[0].input[0].content, /SIGNALS FROM THE PAGE/);
+  assert.deepEqual(r.noticed, []);
+  const none = await runTurn({ sample: fakeSample([{ text: asText(TIDY) }]), ws, thread, now });
+  assert.equal(none.thread.turns.at(-1).error, 'failed', 'a tidy turn without signals is a caller bug, reported as a failed turn');
+});
+
+test('noticed entries are returned beside the turn, cut to two, and never become ops', async () => {
+  const ws = repetitive();
+  const r = await turn(fakeSample([{ text: asText(WITH_ASIDES) }]), ws, newThread({ id: 's9', text: '把第 4 步写短', at: 'T0' }));
+  assert.equal(draftOf(r.thread, r.ws).ops.length, 1);
+  assert.equal(draftOf(r.thread, r.ws).source, 'human');
+  assert.equal(r.noticed.length, 2);
+  assert.deepEqual(r.noticed.map(n => n.type), ['same_meaning', 'superseded']);
+  const odd = await turn(fakeSample([{ text: asText({ ...WITH_ASIDES, noticed: 'lots' }) }]), ws, newThread({ id: 's9', text: 'x', at: 'T0' }));
+  assert.deepEqual(odd.noticed, []);
+});

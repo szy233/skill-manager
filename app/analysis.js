@@ -4,12 +4,12 @@
 import { parseModelReply, normalizeChangeSet } from '../core/changeset.js';
 import { stampChangeSet } from '../core/validate.js';
 import { buildInput, tools, INPUT_LIMIT, PromptError } from './prompt.js';
-import { addAssistantTurn, carryDecisions, draftOf, withDraft, nextChangeSetId } from './threads.js';
+import { addAssistantTurn, carryDecisions, draftOf, withDraft, nextChangeSetId, kindOf } from './threads.js';
 
 export const ERROR_CODES = ['no_sample', 'not_granted', 'rate_limited', 'too_large', 'bad_reply', 'truncated', 'refused', 'cancelled', 'session_expired', 'failed'];
 export const MAX_OPS = 60;
 const MAX_OP_TEXT = 60000;     // characters; an op whose new text is longer is not a unit edit
-const MAX_SAID = 2000, MAX_QUESTIONS = 5, REPAIR_QUOTE = 4000;
+const MAX_SAID = 2000, MAX_QUESTIONS = 5, REPAIR_QUOTE = 4000, MAX_ASIDES = 2;
 const REPAIR = 'That was not a JSON object I could read. Reply again with ONE JSON object in the format described, and nothing else.';
 
 const PLATFORM = {
@@ -47,16 +47,17 @@ function untilAborted(promise, signal) {
 
 /**
  * Run the thread's next turn. The thread's last turn is the person's.
- * Resolves { base, ws, thread, outcome }: `base` is the workspace given (the caller applies the
+ * Resolves { base, ws, thread, outcome, noticed }: `base` is the workspace given (the caller applies the
  * result only if that is still the one on screen), `ws` holds the new draft if there is one, and
  * outcome is "draft" | "asking" | "nothing" | "error".
  */
-export async function runTurn({ sample, ws, thread, now = () => new Date().toISOString(), signal, onProgress }) {
-  const fail = code => ({ base: ws, ws, thread: addAssistantTurn(thread, { text: '', at: now(), error: code }), outcome: 'error' });
+export async function runTurn({ sample, ws, thread, now = () => new Date().toISOString(), signal, onProgress, signals }) {
+  const fail = code => ({ base: ws, ws, thread: addAssistantTurn(thread, { text: '', at: now(), error: code }), outcome: 'error', noticed: [] });
+  const kind = kindOf(thread);
   if (typeof sample !== 'function') return fail('no_sample');
 
   let input;
-  try { input = buildInput({ ws, thread }); } catch (e) { return fail(e instanceof PromptError ? 'too_large' : 'failed'); }
+  try { input = buildInput({ ws, thread, signals }); } catch (e) { return fail(e instanceof PromptError && e.code === 'too_large' ? 'too_large' : 'failed'); }
   const opts = { modelTier: thread.tier, cache: false, signal, onText: ({ text }) => { if (onProgress) onProgress({ chars: String(text || '').length }); } };
   if (input.mode === 'catalogue') opts.tools = tools(ws);
 
@@ -87,7 +88,9 @@ export async function runTurn({ sample, ws, thread, now = () => new Date().toISO
   const dropped = { extra: Math.max(0, sized.length - MAX_OPS), long: offered.length - sized.length };
 
   const cs = stampChangeSet(ws, normalizeChangeSet({ ...reply, ops: sized.slice(0, MAX_OPS) },
-    { id: nextChangeSetId(thread), source: 'human', suggestion: thread.turns[0].text, created: now() }));
+    { id: nextChangeSetId(thread), source: kind === 'suggestion' ? 'human' : 'ai', suggestion: thread.turns[0].text, created: now() }));
+  // What it saw in passing, for the candidates list: the caller checks each against the workspace.
+  const noticed = kind === 'suggestion' && Array.isArray(reply.noticed) ? reply.noticed.filter(n => n && typeof n === 'object' && !Array.isArray(n)).slice(0, MAX_ASIDES) : [];
   const said = {
     text: clip(reply.say) || clip(cs.understanding), at: now(),
     ask: (Array.isArray(reply.ask) ? reply.ask : []).filter(q => typeof q === 'string' && q.trim()).slice(0, MAX_QUESTIONS).map(clip),
@@ -100,7 +103,7 @@ export async function runTurn({ sample, ws, thread, now = () => new Date().toISO
   if (cs.ops.length || (!previous && !said.ask.length && hasMore)) {
     // a list to review — or, with no ops, the reasons there are none
     const next = { ...addAssistantTurn(thread, { ...said, csId: cs.id }), decisions: carryDecisions(previous, thread.decisions, cs) };
-    return { base: ws, ws: withDraft(ws, thread, cs), thread: next, outcome: cs.ops.length ? 'draft' : 'nothing' };
+    return { base: ws, ws: withDraft(ws, thread, cs), thread: next, outcome: cs.ops.length ? 'draft' : 'nothing', noticed };
   }
-  return { base: ws, ws, thread: addAssistantTurn(thread, said), outcome: said.ask.length ? 'asking' : 'nothing' };
+  return { base: ws, ws, thread: addAssistantTurn(thread, said), outcome: said.ask.length ? 'asking' : 'nothing', noticed };
 }

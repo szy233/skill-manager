@@ -3,9 +3,19 @@
 
 /** @typedef {{ role: 'user'|'assistant', text: string, at: string, ask?: string[], csId?: string, ms?: number, mode?: string, error?: string }} Turn */
 
-export function newThread(suggestion, { tier = 'default' } = {}) {
+const KINDS = ['suggestion', 'tidy', 'candidate'];
+/** What a thread is about: the person's suggestion, a tidy pass, or one finding. A thread saved before kinds existed is a suggestion. */
+export const kindOf = thread => (KINDS.includes(thread.kind) ? thread.kind : 'suggestion');
+
+/**
+ * kind "suggestion": the person's own words. "tidy" and "candidate" are Claude proposing on its own
+ * initiative — their change sets carry source "ai" and are held to stricter checks. A candidate
+ * thread keeps the evidence of its finding.
+ */
+export function newThread(suggestion, { tier = 'default', kind = 'suggestion', evidence } = {}) {
   return {
     id: 't' + suggestion.id, suggestionId: suggestion.id, tier: tier === 'complex' ? 'complex' : 'default',
+    kind: KINDS.includes(kind) ? kind : 'suggestion', ...(evidence ? { evidence } : {}),
     turns: [{ role: 'user', text: suggestion.text, at: suggestion.at }],
     csId: null, decisions: {}, state: 'open',
   };

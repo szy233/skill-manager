@@ -124,3 +124,11 @@ test('a list that was exported reads as exported until a new list replaces it', 
   const next = stampChangeSet(ws, csOf([rw('d.skill/steps#2', '2. Short.')], 'cs-ts1abc-2'));
   assert.equal(threadStatus(addAssistantTurn(t, { text: 'y', at: 'T', csId: next.id }), withDraft(ws, t, next)), 'draft');
 });
+
+test('a thread remembers what kind it is; older threads are suggestions', () => {
+  assert.equal(newThread(SUGGESTION).kind, 'suggestion');
+  const c = newThread(SUGGESTION, { kind: 'candidate', evidence: { type: 'similar', units: ['a', 'b'] } });
+  assert.deepEqual([c.kind, c.evidence], ['candidate', { type: 'similar', units: ['a', 'b'] }]);
+  assert.equal(newThread(SUGGESTION, { kind: 'tidy' }).kind, 'tidy');
+  assert.equal(newThread(SUGGESTION, { kind: 'nonsense' }).kind, 'suggestion');
+});

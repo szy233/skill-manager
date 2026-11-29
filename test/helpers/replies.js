@@ -86,4 +86,44 @@ export const NOTHING_BLOCKED = {
   for_memory: [], confidence: 'high', handoff: false,
 };
 
+// ---- replies about examples/meeting-notes, for tidy and candidates
+const M = 'meeting-notes.skill/';
+const PAGE = [M + 'steps#5', M + 'writing-rules#3', M + 'formatting#2'];
+
+/** A tidy pass: two merges with tables and evidence, one retire of a superseded rule, and an add it may not make. */
+export const TIDY = {
+  say: '我找到了三处重复和一处被后来规则取代的内容，合并后少了约 20 词。另有一条新增不该由我提，请忽略。',
+  ask: [], understanding: '整理重复和失效的内容。',
+  ops: [
+    { op: 'merge', target: PAGE[1], into: PAGE[0], why: '同一句话出现了三次', new_text: '5. Keep the minutes under one page.',
+      coverage: [{ from: PAGE[0], said: '纪要不超过一页', now: 'Keep the minutes under one page.' }, { from: PAGE[1], said: '纪要不超过一页', now: 'Keep the minutes under one page.' }],
+      evidence: { type: 'similar', units: PAGE } },
+    { op: 'retire', target: PAGE[2], why: '和第 5 步完全相同', evidence: { type: 'similar', units: PAGE } },
+    { op: 'retire', target: M + 'steps#6', why: '「会后」一节已改成发到频道，这一条被取代', evidence: { type: 'superseded', units: [M + 'steps#6', M + 'after-the-meeting#1'] } },
+    { op: 'add', parent: M + 'steps#8', why: '补一条', why_new: '没有现成的', new_text: '9. Thank everyone.', evidence: { type: 'long', units: [M + 'steps#8'] } },
+  ],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
+/** The answer to one candidate: the "within 24 hours" rule that appears twice. */
+export const CANDIDATE_24H = {
+  say: '两处是同一条规则，保留「步骤」里的那一条。', ask: [], understanding: '合并重复的「24 小时内发出」。',
+  ops: [{ op: 'merge', target: M + 'after-the-meeting#2', into: M + 'steps#7', why: '两处一字不差', new_text: '7. Send the minutes within 24 hours of the meeting.',
+    coverage: [{ from: M + 'steps#7', said: '24 小时内发出', now: 'within 24 hours of the meeting' }, { from: M + 'after-the-meeting#2', said: '24 小时内发出', now: 'within 24 hours of the meeting' }],
+    evidence: { type: 'similar', units: [M + 'steps#7', M + 'after-the-meeting#2'] } }],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
+/** An ordinary answer that also noticed two things in passing (and a third that names nothing real). */
+export const WITH_ASIDES = {
+  say: '已把寒暄那一条写短。', ask: [], understanding: '把第 4 步写短。',
+  ops: [{ op: 'rewrite', target: M + 'steps#4', why: '更短', new_text: '4. Skip small talk.' }],
+  noticed: [
+    { type: 'same_meaning', units: [M + 'steps#4', M + 'edge-cases#5'], note: '这两条都在说不记寒暄，可以并成一条。' },
+    { type: 'superseded', units: [M + 'steps#6', M + 'after-the-meeting#1'], note: '第 6 步说发邮件，后面又说改成发到频道。' },
+    { type: 'same_meaning', units: [M + 'nowhere'], note: '编出来的' },
+  ],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
 export const asText = reply => JSON.stringify(reply);

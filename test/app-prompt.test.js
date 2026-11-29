@@ -183,3 +183,59 @@ test('an assistant turn with nothing said is never sent empty', () => {
   assert.equal(messages[1].role, 'assistant');
   assert.ok(messages[1].content.trim().length > 0);
 });
+
+// ---- P4: reasons, tables, asides; tidy and candidate turns
+import { readFileSync } from 'node:fs';
+import { importBundle } from '../core/bundle.js';
+import { findSignals } from '../core/signals.js';
+const repetitive = () => importBundle(readFileSync(new URL('../app/example-repetitive.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+const TIDY_S = { id: 'tidy1', text: '整理这个 skill', at: 'T0' };
+
+test('the reply format asks for a reason on adds, a table on merges, and loosens', () => {
+  const text = instructions(demo(), 'full');
+  assert.match(text, /"why_new"/);
+  assert.match(text, /"coverage": \[\{"from"/);
+  assert.match(text, /"dropped"/);
+  assert.match(text, /"loosens": true/);
+  assert.match(text, /thrown away/);
+});
+
+test('a suggestion thread asks for at most two things noticed in passing; a tidy thread does not', () => {
+  assert.match(instructions(demo(), 'full'), /"noticed"/);
+  assert.match(instructions(demo(), 'full'), /at most two/i);
+  assert.ok(!instructions(demo(), 'full', 'tidy').includes('"noticed"'));
+});
+
+test('a tidy turn lists the signals with their ids and tells the model what it may not do', () => {
+  const ws = repetitive();
+  const { messages } = buildInput({ ws, thread: newThread(TIDY_S, { kind: 'tidy' }), signals: findSignals(ws) });
+  const first = messages[0].content;
+  assert.match(first, /on your own initiative/);
+  assert.match(first, /never "add"/i);
+  assert.match(first, /"evidence"/);
+  assert.match(first, /SIGNALS FROM THE PAGE/);
+  assert.match(first, /meeting-notes\.skill\/steps#5, meeting-notes\.skill\/writing-rules#3, meeting-notes\.skill\/formatting#2 \(100% alike\)/);
+  assert.match(first, /templates\.md/);
+  assert.match(first, /meeting-notes\.skill\/confidential-items \(191 words\)/);
+  assert.match(first, /same_meaning/);
+  assert.throws(() => buildInput({ ws, thread: newThread(TIDY_S, { kind: 'tidy' }) }), /signals/);
+});
+
+test('a candidate turn carries that one finding', () => {
+  const ws = repetitive();
+  const evidence = { type: 'similar', units: ['meeting-notes.skill/steps#7', 'meeting-notes.skill/after-the-meeting#2'] };
+  const t = newThread({ id: 'c1', text: '这 2 条内容有 100% 相同，可以并成一条。', at: 'T0' }, { kind: 'candidate', evidence });
+  const first = buildInput({ ws, thread: t }).messages[0].content;
+  assert.match(first, /on your own initiative/);
+  assert.match(first, /THE FINDING/);
+  assert.match(first, /similar: meeting-notes\.skill\/steps#7, meeting-notes\.skill\/after-the-meeting#2/);
+  assert.ok(!first.includes('SIGNALS FROM THE PAGE'));
+});
+
+test('the signals block stays inside the size limit on the 5,000-unit workspace', () => {
+  const ws = bigWorkspace();
+  const many = { similar: Array.from({ length: 2000 }, (_, i) => ({ units: [`big.skill/section-1#${i % 100 + 1}`, `big.skill/section-2#${i % 100 + 1}`], ratio: 0.9, crossSkill: false })), brokenRefs: [], long: [], budgets: [] };
+  const out = buildInput({ ws, thread: newThread(TIDY_S, { kind: 'tidy' }), signals: many });
+  assert.ok(out.bytes <= INPUT_LIMIT);
+  assert.match(out.messages[0].content, /more groups not listed/);
+});
