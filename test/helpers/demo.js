@@ -37,3 +37,16 @@ export function demoFiles() {
     ['demo/references/log.md', LOG],
   ]);
 }
+
+export function demoConfig() {
+  return {
+    skills: { demo: { short: 'd' } },
+    landing: 'direct',
+    count: 'wc',
+    records: ['log.md'],
+    protected: [{ skill: 'demo', file: 'SKILL.md', heading: 'Fixed' }],
+    guarded: ['^demo/references/limits\\.md$'],
+    ruleRefs: [{ pattern: '\\brule\\s+(\\d)', skill: 'demo', heading: 'Steps', type: 'constraint' }],
+    budgets: [{ key: 'skill', label: 'SKILL.md', match: '^demo/SKILL\\.md$', cap: 27 }],
+  };
+}
