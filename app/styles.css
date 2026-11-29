@@ -420,3 +420,22 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 
 .talk-busy { font-size: 13px; color: var(--ink-2); margin-top: var(--s2); }
 .talk-followup > #analyse { margin-bottom: var(--s2); }
+
+/* ---------- the rules, shown on a card ---------- */
+.changes-source { margin-bottom: var(--s2); }
+.changes-source .tag { font-size: 12px; }
+.op-after mark { background: var(--mark); color: var(--mark-ink); padding: 0 1px; }
+.op-why-new, .op-loosens { margin-top: var(--s2); font-size: 13px; overflow-wrap: anywhere; }
+.op-why-new .op-label { margin-right: 4px; }
+.op-loosens { border-left: 3px solid var(--near); padding-left: var(--s3); }
+.op-coverage, .op-dropped { margin-top: var(--s2); border-top: 1px solid var(--rule); padding-top: var(--s2); font-size: 13px; min-width: 0; }
+.coverage { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 2px; }
+.coverage th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 2px 8px 2px 0; }
+.coverage td { vertical-align: top; padding: 4px 8px 4px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.coverage td:last-child { font-family: var(--text); font-size: 14px; }
+.coverage-from { display: block; font-size: 12px; color: var(--ink-2); }
+.op-dropped { border-left: 3px solid var(--alarm); padding-left: var(--s3); border-top: 0; }
+.op-dropped ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.op-dropped li { padding: 2px 0; overflow-wrap: anywhere; }
+.dropped-why { display: block; color: var(--ink-2); }
+.find-offsets { align-self: flex-start; }

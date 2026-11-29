@@ -5,7 +5,7 @@ import { stampChangeSet } from '../core/validate.js';
 import { applyChangeSet } from '../core/apply.js';
 import { openWorkspace } from '../core/workspace.js';
 import { demo } from './helpers/sessions.js';
-import { csOf, rw } from './helpers/cs.js';
+import { csOf, rw, aiOf, add, merge, row, ev } from './helpers/cs.js';
 
 const rt = target => ({ op: 'retire', target });
 const withCs = (ws, ops, extra = {}) => { const cs = stampChangeSet(ws, csOf(ops, 'cs1', extra)); return { ws: { ...ws, changeSets: [cs] }, cs }; };
@@ -150,4 +150,59 @@ test('an op on a unit that another landing removed is stale, not an invented id'
   assert.match(r.ops[0].message, /已经变了/);
   assert.match(r.ops[1].message, /编号不存在/);
   assert.deepEqual(r.invalid, ['d.skill/purpose']);
+});
+
+// ---- P4: what the rules look like on a card
+const S2 = 'd.skill/steps#2', S3 = 'd.skill/steps#3';
+
+test('a merge card carries its table, its dropped points and who proposed it', () => {
+  const op = merge(S3, S2, '2. Keep it short.', [row(S2, '写短', 'Keep it short')], [{ from: S3, said: '不走捷径', why: '固定层已经说了' }]);
+  const { ws, cs } = withCs(roomy(), [op]);
+  const r = review(ws, cs, {});
+  assert.equal(r.source, 'human');
+  assert.deepEqual(r.ops[0].coverage, [{ fromTitle: r.ops[0].before[1].title, said: '写短', now: 'Keep it short' }]);
+  assert.deepEqual(r.ops[0].dropped, [{ fromTitle: r.ops[0].before[0].title, said: '不走捷径', why: '固定层已经说了' }]);
+  assert.equal(r.ops[0].status, 'ok');
+});
+
+test('an add card carries its reason; notes travel with the card', () => {
+  const { ws, cs } = withCs(roomy(), [add(S3, '4. One more.', '现有步骤都不讲这个'), { ...rw(S2, '2. Keep it fairly short.'), loosens: true }]);
+  const r = review(ws, cs, {});
+  assert.deepEqual([r.ops[0].whyNew, r.ops[0].notes], ['现有步骤都不讲这个', ['new_unit']]);
+  assert.deepEqual(r.ops[1].notes, ['loosens']);
+});
+
+test('each new reason for refusing an op has its own sentence', () => {
+  const ws = roomy();
+  const messages = [
+    csOf([{ op: 'add', parent: S3, new_text: '4. x' }]),
+    csOf([{ op: 'merge', target: S3, into: S2, new_text: '2. Both.' }]),
+    csOf([merge(S3, S2, '2. Both.', [row(S2, 'a', 'Both'), row(S3, 'b', 'not there')])]),
+    csOf([merge(S3, S2, '2. Both.', [row(S2, 'a', 'Both'), row(S3, 'b', 'Both'), row('d.skill/steps#1', 'c', 'Both')])]),
+    aiOf([{ ...add(S3, '4. x'), evidence: ev('long', S3) }]),
+    aiOf([rw(S2, '2. Brief.')]),
+    aiOf([{ ...rw(S2, '2. Brief.'), evidence: ev('hunch', S2) }]),
+    aiOf([{ ...rw('d.skill/fixed', '1. Maybe.'), evidence: ev('long', 'd.skill/fixed') }]),
+    aiOf([{ ...rw(S2, '2. Brief.'), evidence: ev('long', S2), loosens: true }]),
+  ].map(cs => review({ ...ws, changeSets: [cs] }, cs, {}).ops[0].message);
+  assert.equal(new Set(messages).size, 9, 'nine codes, nine different sentences');
+  for (const m of messages) assert.ok(m.length > 8 && !m.includes('这条改动无效：'), m);
+  assert.match(messages[1], /对照表/);
+  assert.match(messages[4], /AI/);
+});
+
+test('an AI list that would grow a group says so; a human list over its cap names the group to offset', () => {
+  const ws0 = roomy();
+  const grow = aiOf([{ ...rw(S2, '2. Keep it short and sweet and tidy.'), evidence: ev('long', S2) }]);
+  const a = review({ ...ws0, changeSets: [grow] }, grow, { op1: 'accept' });
+  assert.equal(a.source, 'ai');
+  assert.deepEqual([a.canLand, a.overs], [false, []]);
+  assert.match(a.blockers.join(' '), /AI.*不能让.*变大/);
+
+  const tight = demo();
+  const room = tight.budgets[0].cap - tight.budgets[0].now;
+  const big = csOf([add(S3, '4. ' + 'more words here '.repeat(Math.ceil((room + 6) / 3)).trim())]);
+  const h = review({ ...tight, changeSets: [big] }, big, { op1: 'accept' });
+  assert.equal(h.overs.length, 1);
+  assert.deepEqual([h.overs[0].label, h.overs[0].over > 0], ['SKILL.md', true]);
 });

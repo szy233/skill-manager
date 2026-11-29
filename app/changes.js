@@ -10,6 +10,22 @@ const GLYPH = { rewrite: '改', merge: '并', add: '＋', retire: '删', move: '
 const delta = n => (n === null ? null : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0') ;
 const path = crumbs => crumbs.map(c => c.name).join(' › ');
 
+/** Wrap the first place `words` occur inside one text node of `root` in <mark>. Words that span markup are left unmarked. */
+function markIn(root, words) {
+  if (!words) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.nodeValue.indexOf(words);
+    if (at < 0 || (node.parentElement && node.parentElement.tagName === 'MARK')) continue;
+    const hit = node.splitText(at);
+    hit.splitText(words.length);
+    const mark = document.createElement('mark');
+    hit.replaceWith(mark);
+    mark.append(hit);
+    return;
+  }
+}
+
 function cardNode(card, { locked }, actions) {
   const target = card.units[0] || (card.before[0] && card.before[0].id) || (card.where.length ? card.where[card.where.length - 1].id : null);
   const where = card.to ? `${path(card.where)} → ${path(card.to)}` : path(card.where);
@@ -21,7 +37,19 @@ function cardNode(card, { locked }, actions) {
       h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(hit.id) }, hit.where || hit.id)))));
   }
   for (const b of card.before) body.push(h('div', { class: 'op-text op-before' }, h('p', { class: 'op-label' }, card.after === null && !card.to ? T.changes.removed : T.changes.before), textBlock(b.text)));
-  if (card.after !== null) body.push(h('div', { class: 'op-text op-after' }, h('p', { class: 'op-label' }, card.op === 'add' ? T.changes.added : T.changes.after), textBlock(card.after)));
+  if (card.after !== null) {
+    const after = textBlock(card.after);
+    for (const r of card.coverage) markIn(after, r.now);
+    body.push(h('div', { class: 'op-text op-after' }, h('p', { class: 'op-label' }, card.op === 'add' ? T.changes.added : T.changes.after), after));
+  }
+  if (card.whyNew) body.push(h('p', { class: 'op-why-new' }, h('span', { class: 'op-label' }, T.changes.whyNew), card.whyNew));
+  if (card.coverage.length) body.push(h('div', { class: 'op-coverage' }, h('p', { class: 'op-label' }, T.changes.coverageTitle),
+    h('table', { class: 'coverage' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, T.changes.coverageSaid), h('th', { scope: 'col' }, T.changes.coverageNow))),
+      h('tbody', {}, card.coverage.map(r => h('tr', {}, h('td', {}, h('span', { class: 'coverage-from' }, r.fromTitle), r.said), h('td', {}, r.now)))))));
+  if (card.dropped.length) body.push(h('div', { class: 'op-dropped' }, h('p', { class: 'op-label' }, T.changes.droppedTitle),
+    h('ul', {}, card.dropped.map(r => h('li', {}, h('span', { class: 'coverage-from' }, r.fromTitle), r.said, h('span', { class: 'dropped-why' }, r.why))))));
+  if (card.notes.includes('loosens')) body.push(h('p', { class: 'op-loosens' }, T.changes.loosens));
 
   return h('li', { class: 'op-card', dataset: { op: card.id, status: card.status, decision: card.decision || '', kind: card.op } },
     h('div', { class: 'op-head' },
@@ -41,9 +69,9 @@ const listOf = (title, items, render) => (items.length ? h('div', { class: 'chan
 
 /**
  * Draw the zone's body.
- * view: { review | null, hint (what to say when there is no list), locked (Claude is working), exportOnly, canExport, exported (this list was exported before), history: [{ id, date, suggestion, count, undone, canUndo }],
+ * view: { review | null, hint (what to say when there is no list), locked (Claude is working), canAsk (Claude can be called), exportOnly, canExport, exported (this list was exported before), history: [{ id, date, suggestion, count, undone, canUndo }],
  *         skills: [{ id, name, file }] }
- * actions: { reveal(id), decide(opId, decision | null), acceptAll(), land(), exportList(), reanalyse(), download(skillId), undo(entryId), copy(text, button) }
+ * actions: { reveal(id), decide(opId, decision | null), acceptAll(), land(), exportList(), reanalyse(), findOffsets(label, over), download(skillId), undo(entryId), copy(text, button) }
  */
 export function renderChanges(body, view, actions) {
   const keep = body.scrollTop;
@@ -58,6 +86,7 @@ export function renderChanges(body, view, actions) {
     const undecided = r.ops.some(c => c.status === 'ok' && c.decision === null);
     const moved = r.budgets.filter(b => b.delta || b.blocked);
     parts.push(
+      h('p', { class: 'changes-source' }, h('span', { class: 'tag' }, T.changes.source[r.source])),
       r.understanding ? h('p', { class: 'changes-understanding' }, r.understanding) : null,
       r.stale ? h('p', { class: 'changes-stale', role: 'status' }, T.changes.stale(r.stale),
         h('button', { type: 'button', class: 'link', id: 'reanalyse', disabled: view.locked, onclick: actions.reanalyse }, T.talk.again)) : null,
@@ -84,7 +113,8 @@ export function renderChanges(body, view, actions) {
           ? [h('button', { type: 'button', class: 'solid', id: 'export-list', disabled: view.locked || !view.canExport, onclick: actions.exportList }, view.exported ? T.changes.exportAgain : T.changes.exportList),
              h('p', { class: 'land-note' }, T.changes.exportNote)]
           : [h('button', { type: 'button', class: 'solid', id: 'land', disabled: view.locked || !r.canLand, onclick: e => { e.currentTarget.disabled = true; actions.land(); } }, T.changes.land(r.accepted)),
-             r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null]));
+             r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null,
+             r.overs.map(o => h('button', { type: 'button', class: 'quiet find-offsets', disabled: view.locked || !view.canAsk, onclick: () => actions.findOffsets(o.label, o.over) }, T.changes.findOffsets))]));
   } else {
     parts.push(h('p', { class: 'changes-empty' }, view.hint || T.changes.noDraft));
   }

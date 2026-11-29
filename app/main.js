@@ -258,6 +258,7 @@ const changeActions = {
     if (answer === 'saved') done(); else offerCopies(answer, [{ name: out.filename, text: out.text }], done);
   },
   reanalyse: () => analyse(null),
+  findOffsets: (label, over) => analyse(T.changes.offsetAsk(label, over)),
   async download(skillId) {
     const { ws } = state.get();
     const pack = skillFiles(ws, skillId);
@@ -343,7 +344,7 @@ state.subscribe((next, prev) => {
       const exportOnly = next.ws.config.landing === 'export';
       const inPlace = next.ws.history.filter(e => !e.undone);
       renderChanges(changesBody, {
-        review: rev, hint: thread ? T.changes.closedHint[thread.state] : null, locked: Boolean(next.running), exportOnly,
+        review: rev, hint: thread ? T.changes.closedHint[thread.state] : null, locked: Boolean(next.running), canAsk: next.canCall, exportOnly,
         exported: Boolean(cs && thread.exported === cs.id),
         canExport: Boolean(rev && exportOnly),                             // an empty list still tells the owner what was asked and why nothing is proposed
         history: [...next.ws.history].reverse().map(e => ({

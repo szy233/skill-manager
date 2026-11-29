@@ -1049,8 +1049,51 @@ def test_review_findings(browser):
     context.close()
 
 
+def test_rules_on_cards(browser):
+    context, page = analysed(browser, "MERGE_5_6", "REWRITE_5")
+    card = page.locator("#zone-changes .op-card").first
+    rows = card.locator(".coverage tbody tr")
+    check("a merge shows where each original point went", rows.count() == 3 and "引用数量" in rows.nth(2).inner_text() and "the quote count in §2" in rows.nth(2).inner_text(), card.locator(".coverage").inner_text()[:200])
+    check("and the words it points at are marked in the new text", "the quote count in §2" in card.locator(".op-after mark").all_inner_texts())
+    dropped = card.locator(".op-dropped")
+    check("a point that was not carried over is shown apart, with the reason", dropped.count() == 1 and "措辞要紧" in dropped.inner_text() and "故意不带" in dropped.inner_text())
+    check("the list says who proposed it", "你提的" in page.locator("#zone-changes .changes-source").inner_text())
+    context.close()
+
+    no_table = {"say": "合并了。", "ops": [{"op": "merge", "target": "reading-notes.skill/steps#6", "into": "reading-notes.skill/steps#5", "why": "w", "new_text": "5. Keep to the limits."}]}
+    lax = {"say": "放宽了。", "ops": [{"op": "rewrite", "target": "reading-notes.skill/steps#6", "why": "w", "new_text": "6. Quote the paper freely.", "loosens": True},
+                                    {"op": "add", "parent": "reading-notes.skill/steps#8", "why": "w", "why_new": "现有步骤没有讲核对单位", "new_text": "9. Check units."}]}
+    context = new_context(browser)
+    context.add_init_script("window.__replies = " + json.dumps([{"text": no_table}, {"text": lax}], ensure_ascii=False) + ";")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    bad = page.locator("#zone-changes .op-card").first
+    check("a merge without a table is refused, with what to do about it", bad.get_attribute("data-status") == "void" and "对照表" in bad.inner_text() and bad.locator(".accept").count() == 0)
+    page.locator("#followup").fill("换个改法")
+    page.locator("#send-followup").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op2"]')
+    loose = page.locator('#zone-changes .op-card[data-op="op1"]')
+    check("an op that loosens a requirement says so and can still be accepted", "放松" in loose.locator(".op-loosens").inner_text() and loose.locator(".accept").count() == 1)
+    check("an add shows why nothing existing could take it", "核对单位" in page.locator('#zone-changes .op-card[data-op="op2"] .op-why-new').inner_text())
+    context.close()
+
+    # over budget: one click asks Claude for offsetting cuts
+    context, page = analysed(browser, "OVER_BUDGET", "REWRITE_5")
+    page.locator("#accept-all").click()
+    ask = page.locator("#zone-changes .find-offsets")
+    check("an over-budget list offers to ask for offsetting cuts", ask.count() == 1)
+    ask.click()
+    page.wait_for_function("window.__sampleCalls === 2")
+    last = page.evaluate("window.__sampleInputs[1][window.__sampleInputs[1].length - 1].content")
+    check("and the request names the group and the overshoot", "reading-notes" in last and "抵消" in last, last[:120])
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

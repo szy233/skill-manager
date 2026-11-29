@@ -35,7 +35,15 @@ function cardFor(ws, op, found, decisions) {
     delta: null, status: found.status,
     message: !found.issues.length ? '' : isStale(ws, op, found) ? T.review.issue.stale_target() : messageFor(found.issues[0]),
     decision: found.status === 'ok' ? decisions[op.id] || null : null, units: found.units,
+    notes: found.notes || [], whyNew: op.op === 'add' && typeof op.why_new === 'string' ? op.why_new : '',
+    coverage: [], dropped: [],
   };
+  // the merge's own account of where each point went: shown as the model wrote it, for the person to check
+  const titleOf = id => { const n = resolveId(ws, id); return n ? n.name : String(id); };
+  if (op.op === 'merge') {
+    card.coverage = (Array.isArray(op.coverage) ? op.coverage : []).map(r => ({ fromTitle: titleOf(r.from), said: r.said, now: r.now }));
+    card.dropped = (Array.isArray(op.dropped) ? op.dropped : []).map(r => ({ fromTitle: titleOf(r.from), said: r.said, why: r.why }));
+  }
   const dead = found.status === 'void';
   const words = text => countWords(text, ws.config.count);
   const target = node('target'), into = node('into'), parent = node('parent');
@@ -61,11 +69,18 @@ export function review(ws, cs, decisions = {}) {
       const b = live.budgets.find(x => x.key === reason.slice('over_budget:'.length));
       return T.review.overBudget(b ? b.label : reason, b ? b.after - b.cap : 0);
     }
+    if (reason.startsWith('ai_net_increase:')) {
+      const b = live.budgets.find(x => x.key === reason.slice('ai_net_increase:'.length));
+      return T.review.aiGrows(b ? b.label : reason);
+    }
     return T.review.cannotApply;
   });
   const seen = new Set();
   const ripple = live.ripple.map(r => ws.byId.get(r.unit)).filter(n => n && !seen.has(n.id) && seen.add(n.id)).map(n => named(ws, n));
+  // groups a person's list pushes over the cap: the page can ask Claude for cuts that offset them
+  const overs = cs.source === 'ai' ? [] : live.budgets.filter(b => b.blocked).map(b => ({ key: b.key, label: b.label, over: b.after - b.cap }));
   return {
+    source: cs.source === 'ai' ? 'ai' : 'human', overs,
     understanding: cs.understanding,
     ops: cs.ops.map((op, i) => cardFor(ws, op, base.ops[i], decisions)),
     budgets: live.budgets.map(b => {
