@@ -725,8 +725,200 @@ def test_conversation(browser):
     context.close()
 
 
+def analysed(browser, *steps, flag="", text=None, ready=0, **kw):
+    """A page whose first suggestion has been analysed with the first scripted reply."""
+    context, page = scripted(browser, *steps, flag=flag, **kw)
+    start_thread(page, text=text, ready=ready)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    return context, page
+
+
+UNZIP = """async () => {
+  const last = window.__saved[window.__saved.length - 1];
+  const zip = await JSZip.loadAsync(last.bytes);
+  const out = {};
+  for (const f of Object.values(zip.files)) if (!f.dir) out[f.name] = await f.async('string');
+  return { filename: last.filename, files: out };
+}"""
+EXAMPLE_FILE = "async path => (JSON.parse(await (await fetch('app/example.json')).text())).files[path].text"
+units = lambda page: page.locator("#bar .bar-skill-size").first.inner_text()
+words = lambda page: page.locator("#bar .budget .budget-count").first.inner_text()
+
+
+def test_changes(browser):
+    context, page = analysed(browser, "MERGE_5_6")
+    zone = page.locator("#zone-changes")
+    check("the change zone appears with its purpose", zone.locator(".zone-purpose").inner_text().strip() != "")
+    card = zone.locator(".op-card")
+    text = card.first.inner_text()
+    check("one card: kind, both steps before, the merged step after", card.count() == 1 and "合并" in text and "Keep the note inside the length" in text and "Quote the paper only" in text and "quote count in §2" in text, text[:300])
+    check("with its word change", "词" in card.locator(".op-delta").inner_text() and "-" in card.locator(".op-delta").inner_text().replace("−", "-"))
+    check("Claude's understanding heads the list", "合并" in zone.locator(".changes-understanding").inner_text())
+    check("nothing can land before something is accepted", page.locator("#land").is_disabled() and "还没有采纳" in zone.locator(".blockers").inner_text())
+    before_words, before_units = words(page), units(page)
+    card.locator(".accept").click()
+    check("accepting enables landing and counts", page.locator("#land").is_enabled() and "落地 1 处" in page.locator("#land").inner_text())
+    check("the top bar has not moved yet", words(page) == before_words)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    page.locator("#talk .suggestion .suggestion-open").first.click()
+    page.wait_for_selector("#zone-changes .op-card")
+    check("a decision survives a reload", page.locator('#zone-changes .op-card[data-decision="accept"]').count() == 1 and page.locator("#land").is_enabled())
+
+    page.locator("#land").dblclick()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("two clicks land once", zone.locator(".history-entry").count() == 1)
+    check("the skill is one unit and some words smaller", units(page) != before_units and words(page) != before_words, f"{units(page)} {words(page)}")
+    check("the thread reads as landed", page.locator('#thread[data-state="landed"]').count() == 1 and zone.locator(".op-card").count() == 0)
+    zone.locator(".download-skill").first.click()
+    page.wait_for_function("window.__saved.length === 1")
+    got = page.evaluate(UNZIP)
+    skill_md = got["files"].get("reading-notes/SKILL.md", "")
+    check("the download is the skill's folder as a zip", got["filename"] == "reading-notes.zip" and len(got["files"]) == 5 and all(k.startswith("reading-notes/") for k in got["files"]), str(list(got["files"])))
+    check("and holds the landed text", "quote count in §2" in skill_md and "6. Quote the paper only" not in skill_md)
+
+    zone.locator(".history-entry .undo").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    check("undo puts the words and units back", units(page) == before_units and words(page) == before_words)
+    check("and the list is open again with its decision", page.locator('#zone-changes .op-card[data-decision="accept"]').count() == 1 and page.locator('#thread[data-state="draft"]').count() == 1)
+    zone.locator(".download-skill").first.click()
+    page.wait_for_function("window.__saved.length === 2")
+    again = page.evaluate(UNZIP)["files"]["reading-notes/SKILL.md"]
+    check("after undo the file is the original, byte for byte", again == page.evaluate(EXAMPLE_FILE, "reading-notes/SKILL.md"))
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("history survives a reload and says it was undone", "已撤销" in page.locator("#zone-changes .history-entry").inner_text())
+
+    # the drawer shares the right column; replacing the skill now asks
+    page.locator("#talk .suggestion .suggestion-open").first.click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#zone-changes .op-card .op-where").first.click()
+    page.wait_for_selector("#zone-changes #drawer:not([hidden])")
+    check("a unit opens over the change list, not over the map", page.locator("#map-wrap #drawer").count() == 0)
+    page.keyboard.press("Escape")
+    give(page, "second.skill")
+    page.wait_for_selector("#confirm-replace")
+    check("replacing a skill that has a change list asks first", "改动" in page.locator("#dialog-root .dialog").inner_text())
+    page.locator("#cancel-replace").click()
+    context.close()
+
+    # what code finds is what the card says
+    context, page = analysed(browser, "INVENTED_ID")
+    bad = page.locator('#zone-changes .op-card[data-status="void"]')
+    check("an invented id is void, explained, and cannot be accepted", bad.count() == 1 and "编号" in bad.inner_text() and bad.locator(".accept").count() == 0)
+    page.locator("#accept-all").click()
+    check("accept-all takes only what may land", "落地 1 处" in page.locator("#land").inner_text() and page.locator("#land").is_enabled())
+    context.close()
+
+    context, page = analysed(browser, "OVER_BUDGET")
+    page.locator("#accept-all").click()
+    blockers = page.locator("#zone-changes .blockers").inner_text()
+    check("a list that overshoots the budget cannot land and says which group", page.locator("#land").is_disabled() and "reading-notes" in blockers and "超出" in blockers, blockers)
+    page.locator('#zone-changes .op-card[data-op="op1"] .reject').click()
+    check("rejecting the op that overshoots lets the rest land", page.locator("#land").is_enabled() and "落地 1 处" in page.locator("#land").inner_text())
+    context.close()
+
+    context, page = analysed(browser, "HOSTILE")
+    check("markup in a change list runs nothing", page.evaluate("window.__pwned") is None and page.locator("#zone-changes script, #zone-changes img, #zone-changes iframe").count() == 0)
+    check("and does not widen the page or the zone", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth && (z => z.scrollWidth <= z.clientWidth + 1)(document.querySelector('#zone-changes .zone-body'))"))
+    for width in (1024, 390):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(150)
+        check(f"with a change list open nothing scrolls sideways at {width}", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+    context.close()
+
+    # governed: export only
+    context, page = analysed(browser, "MERGE_AND_LIMIT", example="governed.json")
+    held = page.locator('#zone-changes .op-card[data-status="held"]')
+    check("a guarded number is held for the owner", held.count() == 1 and "主人" in held.inner_text() and held.locator(".accept").count() == 0)
+    check("a governed skill has no land button", page.locator("#land").count() == 0 and page.locator("#export-list").count() == 1)
+    before_words = words(page)
+    page.locator('#zone-changes .op-card[data-status="ok"] .accept').click()
+    page.locator("#export-list").click()
+    page.wait_for_function("window.__saved.length === 1")
+    exported = page.evaluate("(() => { const s = window.__saved[0]; const b = JSON.parse(new TextDecoder().decode(s.bytes)); return [s.filename, b.changeSets.map(c => [c.status, c.ops.length]), Object.keys(b.files).length]; })()")
+    check("export saves the list with the accepted and the held op", exported[0].endswith("-changes.json") and exported[1] == [["exported", 2]] and exported[2] == 5, str(exported))
+    check("and changes no file", words(page) == before_words and page.locator('#thread[data-state="exported"]').count() == 1)
+    context.close()
+
+    # no way to save: copy instead
+    context, page = analysed(browser, "MERGE_5_6", flag="nodownload")
+    page.locator("#zone-changes .op-card .accept").click()
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .download-skill")
+    page.locator("#zone-changes .download-skill").first.click()
+    page.wait_for_selector("#dialog-root .copy-fallback")
+    dialog = page.locator("#dialog-root .dialog").inner_text()
+    check("without downloads the changed file can be copied", "reading-notes/SKILL.md" in dialog and page.locator("#dialog-root .copy-file").count() == 1 and "不能" in dialog, dialog[:160])
+    page.locator("#dialog-root .copy-file").click()
+    page.wait_for_selector("#dialog-root .copy-manual:not([hidden])")
+    check("where the clipboard is refused too, the text is shown to copy by hand", "quote count in §2" in page.locator("#dialog-root .copy-manual").input_value())
+    context.close()
+
+    context = new_context(browser)
+    context.add_init_script(replies("LIMIT_150") + "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } } });")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page, ready=1)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    memory = page.locator("#zone-changes .memory li")
+    check("what belongs in memory is listed, and the page says it writes none of it", memory.count() == 1 and "150 词以内" in memory.inner_text() and "不会写入" in page.locator("#zone-changes .memory").inner_text())
+    memory.locator("button").click()
+    check("and can be copied", "150 词以内" in (page.evaluate("window.__clip") or ""))
+    page.evaluate("window.__downloadAnswer = 'declined'")
+    page.locator("#zone-changes .op-card .accept").click()
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .download-skill")
+    page.locator("#zone-changes .download-skill").first.click()
+    page.wait_for_selector("#dialog-root .copy-fallback")
+    check("a declined save says so and still offers the text", "取消" in page.locator("#dialog-root .dialog").inner_text() and "limits.md" in page.locator("#dialog-root .dialog").inner_text())
+    context.close()
+
+    # a list written before the skill changed
+    context, page = scripted(browser, "MERGE_5_6", "REWRITE_5", {"delayMs": 800, "text": "MERGE_5_6"})
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#thread-back").click()
+    start_thread(page, text="把第 5 步写短")
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    page.locator("#zone-changes .op-card .accept").click()
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    page.locator("#thread-back").click()
+    page.locator("#talk .suggestion .suggestion-open").nth(1).click()
+    page.wait_for_selector("#zone-changes .op-card")
+    stale = page.locator("#zone-changes .op-card").first
+    check("an op written before its unit changed is void and says so", stale.get_attribute("data-status") == "void" and "已经变了" in stale.inner_text() and page.locator("#land").is_disabled())
+    check("the page offers to analyse again", page.locator("#reanalyse").count() == 1)
+    page.locator("#reanalyse").click()
+    page.wait_for_selector("#stop")
+    check("while Claude works, nothing can be landed or undone", page.locator("#zone-changes .undo").is_disabled())
+    page.wait_for_selector('#zone-changes .op-card[data-status="ok"]')
+    check("a fresh analysis gives a list that can land", page.locator("#zone-changes .op-card .accept").count() == 1)
+    context.close()
+
+    dark = new_context(browser, scheme="dark")
+    dark.add_init_script(replies("MERGE_5_6"))
+    page = open_page(dark)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    ground = rgb_of(page, "#zone-changes", "backgroundColor")
+    for name, selector in (("why", "#zone-changes .op-why"), ("kind", "#zone-changes .op-kind"), ("label", "#zone-changes .op-label"), ("Claude's words", "#thread .turn-claude .turn-text")):
+        against = rgb_of(page, "#thread .turn-claude", "backgroundColor") if "turn" in selector else ground
+        check(f"dark theme: {name} contrast at least 4.5", contrast(rgb_of(page, selector, "color"), against) >= 4.5)
+    dark.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

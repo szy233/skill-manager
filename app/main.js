@@ -9,7 +9,11 @@ import { connect, createSaver, idbBackend } from './persist.js';
 import { createComposer, addSuggestion } from './composer.js';
 import { createTalk } from './talk.js';
 import { runTurn } from './analysis.js';
-import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf } from './threads.js';
+import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf, decide, acceptAll } from './threads.js';
+import { review } from './review.js';
+import { renderChanges } from './changes.js';
+import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
+import { applyChangeSet, undo, validate } from '../core/index.js';
 import { guide, helpContent } from './guide.js';
 import { createMap } from './map.js';
 import { renderPanel } from './panel.js';
@@ -153,6 +157,112 @@ const talk = createTalk(threadRoot, {
   },
 });
 
+// ---------- the change zone: present only when there is a list to review or a history to show ----------
+const drawer = el('drawer');                                          // lives over the map, or over the change list when there is one
+const changesBody = h('div', { class: 'zone-body' });
+const changesZone = h('section', { class: 'zone zone-changes', id: 'zone-changes', 'aria-labelledby': 'zone-changes-title' },
+  h('header', { class: 'zone-head' }, h('div', { class: 'zone-title' },
+    h('h2', { id: 'zone-changes-title' }, T.changes.title), h('p', { class: 'zone-purpose' }, T.changes.purpose))),
+  changesBody);
+let downloads = null;
+
+/** The open thread and its draft, when it has one still open. */
+function openDraft(s = state.get()) {
+  const thread = threadOf(s, s.threadId);
+  const cs = thread && thread.state === 'open' ? draftOf(thread, s.ws) : null;
+  return { thread, cs };
+}
+const withThread = (s, thread, more = {}) => ({ threads: putThread(s.threads, thread), ...more });
+
+async function copyText(text, button) {
+  try { await navigator.clipboard.writeText(text); if (button) { const was = button.textContent; button.textContent = T.changes.copied; setTimeout(() => { button.textContent = was; }, 1500); } return true; }
+  catch { return false; }
+}
+/** The platform could not save: say what happened and let the person copy the text instead. */
+function offerCopies(answer, files, afterCopy) {
+  const manual = h('textarea', { class: 'copy-manual', readonly: true, rows: '8', hidden: true, 'aria-label': T.changes.copyTitle });
+  const problem = h('p', { class: 'dialog-error', role: 'alert' });
+  openDialog({ title: T.changes.copyTitle, content: [
+    h('div', { class: 'copy-fallback' },
+      h('p', {}, T.changes.saveAnswer[answer] || T.changes.saveAnswer.unavailable),
+      h('ul', {}, files.map(f => h('li', {}, h('span', { class: 'copy-name' }, f.name),
+        h('button', { type: 'button', class: 'quiet copy-file', onclick: async e => {
+          if (await copyText(f.text, e.currentTarget)) { if (afterCopy) afterCopy(); }
+          else { problem.textContent = T.changes.copyManual; manual.hidden = false; manual.value = f.text; manual.focus(); manual.select(); }
+        } }, T.changes.copyFile)))),
+      problem, manual),
+    h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close)),
+  ] });
+}
+
+const changeActions = {
+  reveal,
+  /** Copy a short text; where the browser refuses, show it to be copied by hand. */
+  async copy(text, button) { if (!(await copyText(text, button))) offerCopies('unavailable', [{ name: T.changes.memoryTitle, text }]); },
+  decide(opId, decision) {
+    const s = state.get(), { thread, cs } = openDraft(s);
+    if (!cs || s.running) return;
+    state.set(withThread(s, decide(thread, opId, decision)));
+    persist();
+  },
+  acceptAll() {
+    const s = state.get(), { thread, cs } = openDraft(s);
+    if (!cs || s.running) return;
+    state.set(withThread(s, acceptAll(thread, validate(s.ws, cs))));
+    persist();
+  },
+  /** Land the accepted ops. The kernel checks everything again; the page never asks it to skip a check. */
+  land() {
+    const s = state.get(), { thread, cs } = openDraft(s);
+    if (!cs || s.running || s.ws.config.landing === 'export') return;
+    let ws;
+    try { ws = applyChangeSet(s.ws, cs.id, { decisions: thread.decisions }); }
+    catch (e) { setNotice({ id: 'land', tone: 'warn', text: T.changes.landFailed[e && e.code] || T.changes.landFailed.other, dismiss: () => dropNotice('land') }); state.set({ threads: [...s.threads] }); return; }
+    dropNotice('land');
+    state.set(withThread(s, { ...thread, state: 'landed' }, { ws }));
+    persist();
+  },
+  async exportList() {
+    const s = state.get(), { thread, cs } = openDraft(s);
+    if (!cs || s.running) return;
+    const out = exportAccepted(s.ws, cs.id, thread.decisions, { tool: 'skill-manager' });
+    if (!out || !out.changeSet.ops.length) return;
+    const done = () => {
+      const now = state.get(), t = threadOf(now, thread.id);
+      if (!t || now.ws !== s.ws) return;
+      state.set(withThread(now, { ...t, state: 'exported' }, { ws: { ...now.ws, changeSets: now.ws.changeSets.map(c => (c.id === cs.id ? out.changeSet : c)) } }));
+      persist();
+    };
+    const answer = await save(downloads, { filename: out.filename, data: out.text });
+    if (answer === 'saved') done(); else offerCopies(answer, [{ name: out.filename, text: out.text }], done);
+  },
+  reanalyse: () => analyse(null),
+  async download(skillId) {
+    const { ws } = state.get();
+    const pack = skillFiles(ws, skillId);
+    if (!pack) return;
+    let answer = 'unavailable';
+    try { answer = await save(downloads, { filename: `${safeName(pack.name)}.zip`, data: await archive(pack.files) }); } catch { /* the archive could not be built: fall through to copying */ }
+    if (answer === 'saved') return;
+    const latest = [...ws.history].reverse().find(e => !e.undone);
+    const changed = latest ? pack.files.filter(f => f.path in latest.after || Object.keys(latest.after).some(p => f.path.endsWith('/' + p))) : [];
+    const texts = (changed.length ? changed : pack.files).filter(f => typeof f.data === 'string');
+    offerCopies(answer, texts.map(f => ({ name: f.path, text: f.data })));
+  },
+  undo(entryId) {
+    const s = state.get();
+    if (s.running) return;
+    const entry = s.ws.history.find(e => e.id === entryId);
+    let ws;
+    try { ws = undo(s.ws, entryId); }
+    catch (e) { setNotice({ id: 'undo', tone: 'warn', text: T.changes.undoFailed[e && e.code] || T.changes.undoFailed.other, dismiss: () => dropNotice('undo') }); return; }
+    dropNotice('undo');
+    // the change set is a draft again, so its thread is open again, decisions as they were
+    state.set({ ws, threads: s.threads.map(t => (entry && t.csId === entry.changeSet && t.state === 'landed' ? { ...t, state: 'open' } : t)) });
+    persist();
+  },
+};
+
 /** Which of the guide's three steps the person is on. */
 function guideStep(s) {
   if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported')) return 2;
@@ -169,7 +279,31 @@ state.subscribe((next, prev) => {
     composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x) })));
     const thread = threadOf(next, next.threadId);
     composerRoot.hidden = Boolean(thread);
-    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), canCall: next.canCall, stale: false });
+    const { cs } = openDraft(next);
+    const rev = cs ? review(next.ws, cs, thread.decisions) : null;
+    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale) });
+
+    const showChanges = Boolean(rev) || next.ws.history.length > 0;
+    if (showChanges !== changesZone.isConnected) {
+      if (showChanges) el('zones').append(changesZone);
+      else { el('map-wrap').append(drawer); changesZone.remove(); }
+      el('zones').classList.toggle('has-changes', showChanges);
+      map.resize();
+    }
+    if (showChanges) {
+      const exportOnly = next.ws.config.landing === 'export';
+      const inPlace = next.ws.history.filter(e => !e.undone);
+      renderChanges(changesBody, {
+        review: rev, locked: Boolean(next.running), exportOnly,
+        canExport: Boolean(rev && exportOnly && rev.ops.some(c => (c.status === 'ok' && c.decision === 'accept') || c.status === 'held')),
+        history: [...next.ws.history].reverse().map(e => ({
+          id: e.id, date: e.date, count: e.applied.length, undone: e.undone,
+          suggestion: (next.ws.changeSets.find(c => c.id === e.changeSet) || {}).suggestion || '',
+          canUndo: !e.undone && inPlace[inPlace.length - 1] === e,
+        })),
+        skills: exportOnly ? [] : next.ws.tree.children.filter(n => n.kind === 'skill').map(n => ({ id: n.id, name: n.name, file: `${safeName(n.name)}.zip` })),
+      }, changeActions);
+    }
     fill(guideSlot, next.guideDone ? null : guide({
       step: guideStep(next),
       ready: next.source === 'example' && !thread ? T.guide.ready : [],
@@ -183,14 +317,15 @@ state.subscribe((next, prev) => {
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
   }
-  const mapChanged = next.ws !== prev.ws || next.skillId !== prev.skillId || next.focusId !== prev.focusId || next.openId !== prev.openId;
+  const mapChanged = next.ws !== prev.ws || next.skillId !== prev.skillId || next.focusId !== prev.focusId || next.openId !== prev.openId || (talkChanged && drawer.parentElement !== (changesZone.isConnected ? changesZone : el('map-wrap')));
   if (!mapChanged || !next.skillId) return;
 
   const open = next.openId ? card(next.ws, next.openId) : null;
-  const drawer = el('drawer');
+  const host = changesZone.isConnected ? changesZone : el('map-wrap');
+  if (drawer.parentElement !== host) host.append(drawer);
   drawer.hidden = !open;
   if (open) renderPanel(drawer, open, { onOpen: actions.reveal, onClose: actions.close });
-  map.setInset(open && window.innerWidth > 900 ? drawer.getBoundingClientRect().width : 0);
+  map.setInset(open && host !== changesZone && window.innerWidth > 900 ? drawer.getBoundingClientRect().width : 0);
   const refs = open ? [...open.out, ...open.in].flatMap(g => g.items.map(i => i.id)).filter(Boolean) : [];
   map.show(outlineFor(next.ws, next.skillId), next.focusId, { openId: next.openId, refs, kindLabel });
   for (const tab of skillTabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.skill === next.skillId));
@@ -283,7 +418,9 @@ function askReplace(then) {
 }
 const replaceCarefully = (ws, source, notes) => {
   const put = () => replaceWith(ws, source, notes);
-  if (state.get().source === 'own') askReplace(put); else put();
+  const s = state.get();
+  const hasWork = s.source === 'own' || s.ws.history.length > 0 || s.threads.some(t => draftOf(t, s.ws));
+  if (hasWork) askReplace(put); else put();
 };
 
 function openSwitcher(problem = '') {
@@ -357,6 +494,7 @@ try {
 (async () => {
   try { sample = window.claude ? await window.claude.use('sample') : null; } catch { sample = null; }
   state.set({ canCall: typeof sample === 'function' });
+  try { downloads = window.claude ? await window.claude.use('downloads') : null; } catch { downloads = null; }
 })();
 const found = await connect({ claude: window.claude, openBrowser: idbBackend });
 dbUnreachable = found.dbUnreachable;

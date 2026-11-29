@@ -43,3 +43,11 @@ await writeFile(new URL('folder/delta/references/d.md', out), '# D\n\n- Detail.\
 // Scripted replies for the conversation checks, shared with the Node tests.
 const replies = await import('../helpers/replies.js');
 await writeFile(new URL('replies.json', out), JSON.stringify(Object.fromEntries(Object.entries(replies).filter(([, v]) => typeof v === 'object'))));
+
+// The example as its owner might govern it: export only, with the numbers file guarded.
+const { readDir } = await import('../../core/node/fs.js');
+const { fileURLToPath } = await import('node:url');
+const governed = openWorkspace({ files: await readDir(fileURLToPath(new URL('../../examples', import.meta.url))), today: '2026-01-01', config: {
+  landing: 'export', guarded: ['^reading-notes/references/limits\\.md$'],
+  budgets: [{ key: 'rn', label: 'reading-notes', match: '^reading-notes/', cap: 876 }] } });
+await writeFile(new URL('governed.json', out), exportBundle(governed, { now: '2026-01-01T00:00:00Z', tool: 'test' }));

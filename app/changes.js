@@ -1,0 +1,102 @@
+// The 改动 zone: one card per op with what code found, the person's decision on each, landing,
+// what belongs in memory, and history. Text from the model or the skill is shown as text, or as
+// markdown through the same sanitizer the drawer uses.
+
+import { h, fill } from './dom.js';
+import { textBlock } from './panel.js';
+import { T } from './text.js';
+
+const GLYPH = { rewrite: '改', merge: '并', add: '＋', retire: '删', move: '移', rename_term: '名' };
+const delta = n => (n === null ? null : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0') ;
+const path = crumbs => crumbs.map(c => c.name).join(' › ');
+
+function cardNode(card, { locked }, actions) {
+  const target = card.units[0] || (card.before[0] && card.before[0].id) || (card.where.length ? card.where[card.where.length - 1].id : null);
+  const where = card.to ? `${path(card.where)} → ${path(card.to)}` : path(card.where);
+  const pick = decision => () => actions.decide(card.id, card.decision === decision ? null : decision);
+  const body = [];
+  if (card.rename) {
+    body.push(h('p', { class: 'op-rename' }, T.changes.rename(card.rename.from, card.rename.to, card.rename.hits.length)));
+    body.push(h('ul', { class: 'op-hits' }, card.rename.hits.slice(0, 30).map(hit =>
+      h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(hit.id) }, hit.where || hit.id)))));
+  }
+  for (const b of card.before) body.push(h('div', { class: 'op-text op-before' }, h('p', { class: 'op-label' }, card.after === null && !card.to ? T.changes.removed : T.changes.before), textBlock(b.text)));
+  if (card.after !== null) body.push(h('div', { class: 'op-text op-after' }, h('p', { class: 'op-label' }, card.before.length ? T.changes.after : T.changes.added), textBlock(card.after)));
+
+  return h('li', { class: 'op-card', dataset: { op: card.id, status: card.status, decision: card.decision || '', kind: card.op } },
+    h('div', { class: 'op-head' },
+      h('span', { class: 'op-kind' }, h('span', { class: 'op-glyph', 'aria-hidden': 'true' }, GLYPH[card.op] || '?'), card.kindLabel),
+      where ? h('button', { type: 'button', class: 'link op-where', disabled: !target, onclick: () => target && actions.reveal(target) }, where) : null,
+      card.delta === null ? null : h('span', { class: 'op-delta' }, T.changes.words(delta(card.delta)))),
+    card.why ? h('p', { class: 'op-why' }, card.why) : null,
+    body,
+    card.status === 'ok'
+      ? h('div', { class: 'op-decide' },
+          h('button', { type: 'button', class: 'quiet accept', 'aria-pressed': String(card.decision === 'accept'), disabled: locked, onclick: pick('accept') }, T.changes.accept),
+          h('button', { type: 'button', class: 'quiet reject', 'aria-pressed': String(card.decision === 'reject'), disabled: locked, onclick: pick('reject') }, T.changes.reject))
+      : h('p', { class: 'op-message' }, card.message));
+}
+
+const listOf = (title, items, render) => (items.length ? h('div', { class: 'changes-note' }, h('h4', {}, title), h('ul', {}, items.map(x => h('li', {}, render(x))))) : null);
+
+/**
+ * Draw the zone's body.
+ * view: { review | null, locked (Claude is working), exportOnly, canExport, history: [{ id, date, suggestion, count, undone, canUndo }],
+ *         skills: [{ id, name, file }] }
+ * actions: { reveal(id), decide(opId, decision | null), acceptAll(), land(), exportList(), reanalyse(), download(skillId), undo(entryId), copy(text, button) }
+ */
+export function renderChanges(body, view, actions) {
+  const keep = body.scrollTop;
+  const r = view.review;
+  const unit = x => h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(x.id) }, x.where ? `${x.where} · ${x.name}` : x.name);
+  const parts = [];
+
+  if (r) {
+    const undecided = r.ops.some(c => c.status === 'ok' && c.decision === null);
+    const moved = r.budgets.filter(b => b.delta || b.blocked);
+    parts.push(
+      r.understanding ? h('p', { class: 'changes-understanding' }, r.understanding) : null,
+      r.stale ? h('p', { class: 'changes-stale', role: 'status' }, T.changes.stale(r.stale),
+        h('button', { type: 'button', class: 'link', id: 'reanalyse', disabled: view.locked, onclick: actions.reanalyse }, T.talk.again)) : null,
+      r.handoff ? h('p', { class: 'changes-handoff' }, T.changes.handoff) : null,
+      moved.length ? h('ul', { class: 'changes-budgets' }, moved.map(b => h('li', { dataset: { state: b.state } },
+        h('span', { class: 'budget-label' }, b.label), h('span', {}, T.changes.budget(b.before.toLocaleString('en-US'), b.after.toLocaleString('en-US'), b.cap.toLocaleString('en-US'))),
+        b.blocked ? h('span', { class: 'budget-flag' }, T.budgetFlag.over) : null))) : null,
+      listOf(T.changes.ripple, r.ripple, unit),
+      listOf(T.changes.invalid, r.invalid, id => id),
+      listOf(T.changes.check, r.check, unit),
+      listOf(T.changes.blocked, r.blocked, b => [b.id ? h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(b.id) }, b.where) : h('span', {}, b.where), b.why ? `：${b.why}` : '']),
+      listOf(T.changes.remaining, r.remaining, x => x),
+      r.ops.length
+        ? [undecided ? h('button', { type: 'button', class: 'quiet', id: 'accept-all', disabled: view.locked, onclick: actions.acceptAll }, T.changes.acceptAll) : null,
+           h('ol', { class: 'op-list' }, r.ops.map(c => cardNode(c, view, actions)))]
+        : h('p', { class: 'changes-empty' }, T.changes.noOps),
+      r.memory.length ? h('section', { class: 'memory' },
+        h('h3', {}, T.changes.memoryTitle), h('p', { class: 'memory-note' }, T.changes.memoryNote),
+        h('ul', {}, r.memory.map(m => h('li', {},
+          h('p', { class: 'memory-text' }, m.text), m.why ? h('p', { class: 'memory-why' }, m.why) : null,
+          h('button', { type: 'button', class: 'link', onclick: e => actions.copy(m.text, e.currentTarget) }, T.changes.copy))))) : null,
+      h('div', { class: 'land-bar' },
+        view.exportOnly
+          ? [h('button', { type: 'button', class: 'solid', id: 'export-list', disabled: view.locked || !view.canExport, onclick: actions.exportList }, T.changes.exportList),
+             h('p', { class: 'land-note' }, T.changes.exportNote)]
+          : [h('button', { type: 'button', class: 'solid', id: 'land', disabled: view.locked || !r.canLand, onclick: e => { e.currentTarget.disabled = true; actions.land(); } }, T.changes.land(r.accepted)),
+             r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null]));
+  } else {
+    parts.push(h('p', { class: 'changes-empty' }, T.changes.noDraft));
+  }
+
+  if (view.history.length) {
+    parts.push(
+      view.skills.length ? h('section', { class: 'take' }, h('h3', {}, T.changes.takeTitle),
+        h('div', { class: 'take-row' }, view.skills.map(s => h('button', { type: 'button', class: 'quiet download-skill', dataset: { skill: s.id }, onclick: () => actions.download(s.id) }, T.changes.download(s.file)))),
+        h('p', { class: 'land-note' }, T.changes.takeNote)) : null,
+      h('section', { class: 'history' }, h('h3', {}, T.changes.historyTitle),
+        h('ol', {}, view.history.map(e => h('li', { class: 'history-entry', dataset: { entry: e.id, undone: String(Boolean(e.undone)) } },
+          h('p', { class: 'history-what' }, e.suggestion || T.changes.noSuggestion),
+          h('p', { class: 'history-meta' }, T.changes.entry(e.date, e.count), e.undone ? h('span', { class: 'tag' }, T.changes.undone(e.undone)) : null,
+            e.canUndo ? h('button', { type: 'button', class: 'link undo', disabled: view.locked, onclick: () => actions.undo(e.id) }, T.changes.undo) : null))))));
+  }
+  fill(body, parts);
+  body.scrollTop = keep;
+}

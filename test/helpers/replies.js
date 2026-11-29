@@ -60,4 +60,17 @@ export const HOSTILE = {
   for_memory: [{ text: '<img src=x onerror="window.__pwned=21">', why: 'x' }], confidence: 'low', handoff: true,
 };
 
+export const REWRITE_5 = {
+  say: '我把第 5 步写短了。', ask: [], understanding: '把第 5 步写短。',
+  ops: [{ op: 'rewrite', target: S5, why: '更短', new_text: '5. Keep the note inside the length set in `references/limits.md` §1.' }],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
+/** One ordinary op and one on a file a governed workspace guards. */
+export const MERGE_AND_LIMIT = {
+  say: '合并了两步，并按你的要求改了上限。上限那一处要主人确认。', ask: [], understanding: '合并第 5、6 步，上限改成 150 词。',
+  ops: [MERGE_5_6.ops[0], { ...LIMIT_150.ops[0], why: '按要求改上限；这是数字，需要主人确认' }],
+  check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
+};
+
 export const asText = reply => JSON.stringify(reply);

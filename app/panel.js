@@ -11,7 +11,7 @@ const ALLOWED_TAGS = ['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol
  * stripped to a short list of harmless tags, with links kept only when they are plain https.
  * Without the two libraries it is shown as it was written.
  */
-function textBlock(text) {
+export function textBlock(text) {
   const box = h('div', { class: 'unit-text' });
   if (window.marked && window.DOMPurify) {
     const html = window.marked.parse(text, { gfm: true, breaks: false, async: false });
