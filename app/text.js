@@ -4,6 +4,7 @@ export const T = {
   appName: 'Skill Manager',
   units: n => `${n} 个单元`,
   wordsUnit: '词',
+  budgetLabel: '体量',
   switchSkill: '换一个 skill',
   help: '帮助',
   dismiss: '知道了',
@@ -13,6 +14,18 @@ export const T = {
   budgetFlag: { near: '接近上限', over: '超出上限' },
   loadingFailed: '示例没有载入成功。刷新页面再试一次。',
 
+  map: {
+    up: '上一层', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口',
+    search: '搜索名称或内容', noResults: '没有找到',
+    more: n => `还有 ${n} 个`,
+    sub: (kind, words) => `${kind} · ${words.toLocaleString('en-US')} 词`,
+  },
+  panel: {
+    close: '关闭', out: '它指向', in: '指向它', parts: '里面有',
+    guarded: '改动要主人同意',
+    words: n => `${n.toLocaleString('en-US')} 词`,
+    outside: '不在这个 skill 里的文件',
+  },
   kind: { skill: 'Skill', file: '文件', script: '脚本', section: '小节', rule: '规则', prose: '正文', table: '表格', code: '代码', frontmatter: '触发描述' },
   layer: { open: '可改', protected: '受保护', record: '记录' },
   // Reference groups: what a unit points at (out), and what points at it (in).

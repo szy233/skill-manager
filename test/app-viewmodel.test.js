@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REF_GROUPS, card, placeFiles, outline, budgetBars, search, summary } from '../app/viewmodel.js';
+import { REF_GROUPS, card, placeFiles, outline, outlineIndex, skillOf, budgetBars, search, summary } from '../app/viewmodel.js';
 import { openWorkspace } from '../core/workspace.js';
 import { readDir } from '../core/node/fs.js';
 import { demo } from './helpers/sessions.js';
@@ -51,7 +51,10 @@ test('reference files sit under the section that first points at them', () => {
 });
 
 test('budget bars, search and the summary', () => {
-  assert.deepEqual(budgetBars(ws).map(b => [b.key, b.label, b.now, b.cap, b.state]), [['skill', 'SKILL.md', 25, 27, 'near']]);
+  assert.deepEqual(budgetBars(ws).map(b => [b.key, b.label, b.now, b.cap, b.state]), [['skill', 'SKILL.md', 25, 27, 'ok']]);
+  // a skill just loaded sits at 1/1.1 of its default cap, which must not already read as "near"
+  const states = cap => budgetBars({ budgets: [{ key: 'k', label: 'k', now: 100, cap }] })[0].state;
+  assert.deepEqual([states(110), states(105), states(100), states(99)], ['ok', 'near', 'near', 'over']);
   assert.ok(Math.abs(budgetBars(ws)[0].ratio - 25 / 27) < 1e-9);
   assert.deepEqual(search(ws, 'SHORT').map(h => h.id), ['d.skill/steps#2', 'd.skill/steps#3']);
   assert.deepEqual(search(ws, 'max words')[0], { id: 'd.limits#2', name: 'Max words: 100 (see rule 2).', where: 'demo · limits.md', snippet: '- Max words: 100 (see rule 2).' });
@@ -64,4 +67,10 @@ test('names are data: a hostile heading comes back as the same string', () => {
   const evil = openWorkspace({ files: new Map([['s/SKILL.md', '# S\n\n## <img src=x onerror=alert(1)>\n\n- a\n- b\n']]), today: 't' });
   assert.equal(outline(evil, 's').children[0].name, '<img src=x onerror=alert(1)>');
   assert.equal(card(evil, outline(evil, 's').children[0].id).title, '<img src=x onerror=alert(1)>');
+});
+
+test('the outline index knows where each node is drawn; skillOf names the skill', () => {
+  const index = outlineIndex(outline(ws, 'd'));
+  assert.deepEqual([index.get('d.limits').parentId, index.get('d.limits#1').parentId, index.get('d').parentId], ['d.skill/steps', 'd.limits', null]);
+  assert.deepEqual([skillOf(ws, 'd.limits#2'), skillOf(ws, 'd'), skillOf(ws, 'nope')], ['d', 'd', null]);
 });

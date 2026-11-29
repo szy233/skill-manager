@@ -108,7 +108,7 @@ export function outline(ws, skillId) {
 export function budgetBars(ws) {
   return ws.budgets.map(b => {
     const ratio = b.cap > 0 ? b.now / b.cap : 0;
-    return { key: b.key, label: b.label, now: b.now, cap: b.cap, ratio, state: ratio > 1 ? 'over' : ratio >= 0.9 ? 'near' : 'ok' };
+    return { key: b.key, label: b.label, now: b.now, cap: b.cap, ratio, state: ratio > 1 ? 'over' : ratio >= 0.95 ? 'near' : 'ok' };
   });
 }
 
@@ -141,4 +141,21 @@ export function summary(ws) {
     }),
     governed: ws.config.landing === 'export',
   };
+}
+
+/** Every node of an outline by id, with the id of the node it is drawn under. */
+export function outlineIndex(tree) {
+  const index = new Map();
+  (function visit(node, parentId) {
+    index.set(node.id, { node, parentId });
+    for (const c of node.children) visit(c, node.id);
+  })(tree, null);
+  return index;
+}
+
+/** The skill a node belongs to, or null. */
+export function skillOf(ws, id) {
+  const n = ws.byId.get(id);
+  if (!n || n.kind === 'root') return null;
+  return n.kind === 'skill' ? n.id : (ancestors(ws, n)[0] || {}).id || null;
 }

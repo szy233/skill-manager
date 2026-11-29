@@ -7,10 +7,10 @@ import { T } from './text.js';
 const number = n => n.toLocaleString('en-US');
 
 /** One budget group: a thin track, and "now / cap" beside it. */
-function budget(bar) {
+function budget(bar, skillNames) {
   const width = Math.min(100, Math.round(bar.ratio * 100));
   return h('div', { class: `budget budget-${bar.state}`, title: T.budgetHint[bar.state] },
-    h('span', { class: 'budget-label' }, bar.label),
+    h('span', { class: 'budget-label' }, skillNames.length === 1 && skillNames[0] === bar.label ? T.budgetLabel : bar.label),   // one skill: do not say its name twice
     h('span', { class: 'budget-track', 'aria-hidden': 'true' }, h('span', { class: 'budget-fill', style: `width:${width}%` })),
     h('span', { class: 'budget-count' }, `${number(bar.now)} / ${number(bar.cap)} ${T.wordsUnit}`),
     bar.state !== 'ok' ? h('span', { class: 'budget-flag' }, T.budgetFlag[bar.state]) : null);
@@ -29,7 +29,7 @@ export function renderBar(bar, ws, actions) {
         h('span', { class: 'bar-skill-name' }, skill.name),
         h('span', { class: 'bar-skill-size' }, T.units(skill.units))))),
     s.governed ? h('span', { class: 'tag', title: T.governedHint }, T.governed) : null,
-    h('div', { class: 'bar-budgets' }, budgetBars(ws).map(budget)),
+    h('div', { class: 'bar-budgets' }, budgetBars(ws).map(b => budget(b, s.skills.map(x => x.name)))),
     h('div', { class: 'bar-actions' },
       h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),
       h('button', { type: 'button', class: 'quiet', id: 'open-help', onclick: actions.onHelp }, T.help)));
