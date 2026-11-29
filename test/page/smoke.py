@@ -1365,7 +1365,8 @@ def test_handoff(browser):
     page.wait_for_function("window.__saved.length === 2")
     unzipped = page.evaluate(UNZIP)
     check("the companion skill downloads as a zip with its SKILL.md and the tool",
-          unzipped["filename"] == "skill-manager.zip" and "skill-manager/SKILL.md" in unzipped["files"] and "skill-manager/scripts/sm.mjs" in unzipped["files"], unzipped["filename"])
+          unzipped["filename"] == "skill-manager.zip" and "skill-manager/SKILL.md" in unzipped["files"] and "skill-manager/scripts/sm.mjs" in unzipped["files"]
+          and "skill-manager/scripts/lib/core/index.js" in unzipped["files"] and all(f.startswith("skill-manager/") for f in unzipped["files"]), unzipped["filename"])
     state = page.locator(".handoff-state").inner_text()
     check("the thread says it is with a conversation", "已交给对话" in state, state)
     # in-page analysis still works after a handoff, and a follow-up handoff carries the talk and the draft's id

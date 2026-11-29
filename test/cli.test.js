@@ -179,7 +179,11 @@ test('the built skill runs from an empty folder, and holds nothing but the skill
   assert.deepEqual([...new Set(Object.values(zip.files).map(f => f.date.toISOString().slice(0, 10)))], ['2026-01-01']);
   assert.deepEqual(names.filter(n => /(^|\/)(test|examples|node_modules|fonts)\//.test(n) || /\.(json|css|html|woff2)$/.test(n) || /\/core\/node\//.test(n)), []);
   assert.ok(names.length < 40, `${names.length} files`);
-  assert.deepEqual(readFileSync(join(ROOT, 'app/skill-manager.zip')), readFileSync(zipPath), 'the page offers the same file');
+  // the page offers the same files, as a manifest it zips itself: the host that serves the page does not serve .zip
+  const manifest = JSON.parse(readFileSync(join(ROOT, 'app/skill-manager.json'), 'utf8'));
+  assert.equal(manifest.name, 'skill-manager');
+  assert.deepEqual(manifest.files.map(f => f.path), names);
+  for (const f of manifest.files) assert.equal(f.text, await zip.files[f.path].async('string'), f.path);
   // unzip into an empty folder, far from the repository, and work a handoff through
   const home = mkdtempSync(join(tmpdir(), 'sm-skill-'));
   const { mkdirSync } = await import('node:fs');
@@ -200,7 +204,17 @@ test('the built skill runs from an empty folder, and holds nothing but the skill
   assert.ok(front[2].startsWith('Use when') && front[2].length <= 900);
   // two builds of the same tree are the same bytes
   spawnSync(process.execPath, [join(ROOT, 'tools/build-skill.mjs')], { cwd: ROOT });
-  assert.deepEqual(readFileSync(zipPath), readFileSync(join(ROOT, 'app/skill-manager.zip')));
+  const first = readFileSync(zipPath), firstManifest = readFileSync(join(ROOT, 'app/skill-manager.json'));
+  spawnSync(process.execPath, [join(ROOT, 'tools/build-skill.mjs')], { cwd: ROOT });
+  assert.deepEqual(readFileSync(zipPath), first);
+  assert.deepEqual(readFileSync(join(ROOT, 'app/skill-manager.json')), firstManifest);
+});
+
+test('everything the page is published with is a kind of file its host serves', async () => {
+  const { readdirSync, statSync } = await import('node:fs');
+  const SERVED = /\.(html?|css|js|mjs|json|txt|md|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$/;
+  const under = dir => readdirSync(dir).flatMap(n => { const p = join(dir, n); return statSync(p).isDirectory() ? under(p) : [p]; });
+  assert.deepEqual(under(join(ROOT, 'app')).filter(p => !SERVED.test(p)), []);
 });
 
 test('help lists every command and exits 0', () => {

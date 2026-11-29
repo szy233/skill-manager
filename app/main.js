@@ -246,12 +246,15 @@ const talk = createTalk(threadRoot, {
   },
   handoffMode(mode) { const p = state.get().panel; if (p) state.set({ panel: { ...p, mode: mode === 'plain' ? 'plain' : 'skill' } }); },
   async copyHandoff(text, button) { if (!(await copyText(text, button))) offerCopies('unavailable', [{ name: T.handoff.copy, text }]); },
-  /** The companion skill is a file of the page itself; saving it calls nothing. */
+  /** The companion skill is a list of files of the page itself, zipped here; saving it calls nothing. */
   async companion() {
     let answer = 'unavailable';
     try {
-      const got = await fetch('app/skill-manager.zip');
-      if (got.ok) answer = await save(downloads, { filename: 'skill-manager.zip', data: new Uint8Array(await got.arrayBuffer()) });
+      const got = await fetch('app/skill-manager.json');
+      const skill = got.ok ? await got.json() : null;
+      if (skill && Array.isArray(skill.files) && skill.files.length) {
+        answer = await save(downloads, { filename: 'skill-manager.zip', data: await archive(skill.files.map(f => ({ path: f.path, data: f.text }))) });
+      }
     } catch { /* said below */ }
     const p = state.get().panel;
     if (p) state.set({ panel: { ...p, problem: answer === 'saved' ? '' : (T.changes.saveAnswer[answer] || T.changes.saveAnswer.unavailable) } });

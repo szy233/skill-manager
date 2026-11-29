@@ -71,7 +71,7 @@
 | `core/bundle.js` | 整包 |
 | `core/handoff.js` | 交接文件和回答 |
 | `skill/` | 配套 skill：`SKILL.md` 和命令行工具 `scripts/sm.mjs` |
-| `tools/build-skill.mjs` | 把配套 skill 连同内核打成 `dist/skill-manager.zip`，并放一份到 `app/` 供页面下载（`npm run skill`） |
+| `tools/build-skill.mjs` | 把配套 skill 连同内核打成 `dist/skill-manager.zip`，并把同样的文件写成 `app/skill-manager.json`，页面下载时自己打成 zip（`npm run skill`） |
 | `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`handoff.js` 交给对话和导入回答，`candidates.js` `shape.js` AI 候选，`budget.js` 体量上限，`trash.js` 回收站，`text.js` 全部界面文字 |
 | `examples/reading-notes/` | 一个虚构的小 skill，做示例和测试数据 |
 | `examples/meeting-notes/` | 第二个示例：故意写得重复，用来试「整理」 |
@@ -100,7 +100,7 @@ npm run test:page
 
 网页是一个 Claude artifact，由多个文件组成。发布这些文件，路径保持和仓库里一样：`index.html`、`app/` 下的全部文件（包括 `app/fonts/` 里的两套字体，SIL Open Font License）、`core/*.js`（不含 `core/node/`）。页面只从外部加载 cdnjs 上的四个库。给页面声明四项能力：`db`、`user`、`sample`、`downloads`（已有页面新增能力时，先声明再发布）。改了 `examples/` 之后先运行 `npm run example`。
 
-发布前先跑 `npm run example` 和 `npm run skill`，让 `app/` 里的两个示例整包和 `app/skill-manager.zip` 与代码一致。
+发布前先跑 `npm run example` 和 `npm run skill`，让 `app/` 里的两个示例整包和 `app/skill-manager.json` 与代码一致。
 
 ## 用起来是什么样
 

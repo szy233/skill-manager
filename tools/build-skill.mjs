@@ -1,5 +1,6 @@
-// Build the companion skill: dist/skill-manager.zip, and the same file at app/skill-manager.zip
-// for the page to offer. The package is skill/ plus the kernel modules sm.mjs needs, found by
+// Build the companion skill: dist/skill-manager.zip, and the same files as a manifest at
+// app/skill-manager.json, which the page zips itself when someone asks for the skill (the host
+// that serves the page serves no .zip). The package is skill/ plus the kernel modules sm.mjs needs, found by
 // following relative imports from the modules it loads.
 //
 //   node tools/build-skill.mjs      (npm run skill)
@@ -33,7 +34,11 @@ if (outside.length) { console.error(`the skill would pull in files it must not: 
 
 const zip = new JSZip();
 const date = new Date('2026-01-01T00:00:00Z');            // fixed, so the same tree gives the same bytes
-const put = (path, data) => zip.file(`${NAME}/${path}`, data, { date, createFolders: false });   // no folder entries: JSZip would date them now
+const manifest = [];
+const put = (path, data) => {
+  zip.file(`${NAME}/${path}`, data, { date, createFolders: false });   // no folder entries: JSZip would date them now
+  manifest.push({ path: `${NAME}/${path}`, text: data.toString('utf8') });
+};
 put('SKILL.md', readFileSync(join(ROOT, 'skill/SKILL.md')));
 put('scripts/sm.mjs', readFileSync(join(ROOT, 'skill/scripts/sm.mjs')));
 for (const rel of [...lib].sort()) put(`scripts/lib/${rel}`, readFileSync(join(ROOT, rel)));
@@ -41,5 +46,6 @@ for (const rel of [...lib].sort()) put(`scripts/lib/${rel}`, readFileSync(join(R
 const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
 mkdirSync(join(ROOT, 'dist'), { recursive: true });
 writeFileSync(join(ROOT, 'dist', `${NAME}.zip`), bytes);
-writeFileSync(join(ROOT, 'app', `${NAME}.zip`), bytes);
-console.log(`dist/${NAME}.zip and app/${NAME}.zip: ${lib.size + 2} files, ${(bytes.length / 1024).toFixed(0)} KiB`);
+manifest.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+writeFileSync(join(ROOT, 'app', `${NAME}.json`), JSON.stringify({ name: NAME, files: manifest }) + '\n');
+console.log(`dist/${NAME}.zip and app/${NAME}.json: ${lib.size + 2} files, ${(bytes.length / 1024).toFixed(0)} KiB zipped`);
