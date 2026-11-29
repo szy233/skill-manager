@@ -5,6 +5,18 @@ export const T = {
   units: n => `${n} 个单元`,
   loadingFailed: '示例没有载入成功。刷新页面再试一次。',
 
+  kind: { skill: 'Skill', file: '文件', script: '脚本', section: '小节', rule: '规则', prose: '正文', table: '表格', code: '代码', frontmatter: '触发描述' },
+  layer: { open: '可改', protected: '受保护', record: '记录' },
+  // Reference groups: what a unit points at (out), and what points at it (in).
+  refs: {
+    read: { out: '要先读', in: '先读它的' },
+    number: { out: '数字来自', in: '用它的数字' },
+    constraint: { out: '受它约束', in: '被它约束的' },
+    handoff: { out: '交给', in: '交给它的' },
+    artifact: { out: '产物', in: null },
+    mention: { out: '提到', in: '提到它的' },
+  },
+
   intake: {
     empty: '里面没有可以读的文件。',
     wrongCase: found => `没有找到 SKILL.md。里面有一个 ${found}，文件名要写成全大写的 SKILL.md。`,
