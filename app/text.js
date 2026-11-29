@@ -217,6 +217,7 @@ export const T = {
   shape: {
     found: n => `AI 发现 ${n} 处可以整理`,
     note: '这些是代码或 Claude 顺带看到的，不是你提的。点「看看怎么改」才会调用 Claude。',
+    partial: '这个 skill 很大，重复的内容只比对了一部分，可能还有没找到的。',
     take: '看看怎么改', dismiss: '不要再提',
     moreUnits: n => `等 ${n} 处`,
     tidy: '整理',

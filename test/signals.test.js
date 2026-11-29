@@ -93,3 +93,39 @@ test('the repetitive example yields at least four similar groups, one broken ref
   const smallTalk = [...ws.byId.values()].filter(n => typeof n.text === 'string' && /small talk|chit-chat/.test(n.text)).map(n => n.id);
   assert.ok(smallTalk.length === 2 && smallTalk.every(id => !grouped.has(id)));
 });
+
+// ---- review fix: the time bar has to hold on text that actually has near-copies ----
+test('review fix: 5,000 rule-sized units with real near-copies are compared in under two seconds', async () => {
+  const { heavyWorkspace } = await import('./helpers/heavy.js');
+  const ws = heavyWorkspace(5000, 30);
+  const started = performance.now();
+  const s = findSignals(ws);
+  const ms = performance.now() - started;
+  assert.ok(ms < 2000, `findSignals took ${Math.round(ms)} ms`);
+  assert.ok(s.similar.length > 300, `groups: ${s.similar.length}`);
+  assert.equal(typeof s.partial, 'boolean');
+  assert.ok(s.similar.every(g => g.units.every(id => ws.byId.has(id)) && g.ratio >= 0.8 && g.ratio <= 1));
+});
+
+test('review fix: long units do not make the comparison quadratic without bound', async () => {
+  const { heavyWorkspace } = await import('./helpers/heavy.js');
+  const ws = heavyWorkspace(2000, 120);
+  const started = performance.now();
+  const s = findSignals(ws);
+  const ms = performance.now() - started;
+  assert.ok(ms < 2000, `findSignals took ${Math.round(ms)} ms`);
+  assert.ok(s.similar.length > 100, `groups: ${s.similar.length}`);
+});
+
+test('review fix: when the work allowed runs out, what was found so far is returned and marked partial', async () => {
+  const { heavyWorkspace } = await import('./helpers/heavy.js');
+  const ws = heavyWorkspace(400, 30);
+  const full = findSignals(ws);
+  assert.equal(full.partial, false);
+  const cut = findSignals(ws, { maxWork: 1 });
+  assert.equal(cut.partial, true);
+  // exact copies cost nothing, so some groups may still be found; each lies inside a group the full pass reports
+  const groupOf = new Map(full.similar.flatMap((g, k) => g.units.map(id => [id, k])));
+  assert.ok(cut.similar.every(g => g.units.every(id => groupOf.has(id)) && new Set(g.units.map(id => groupOf.get(id))).size === 1), 'nothing is put together that a full pass would not put together');
+  assert.ok(cut.similar.flatMap(g => g.units).length < full.similar.flatMap(g => g.units).length, 'and less is found');
+});

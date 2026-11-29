@@ -56,3 +56,10 @@ await writeFile(new URL('governed.json', out), exportBundle(governed, { now: '20
 // The repetitive example, to open in place of the first one.
 const { copyFile } = await import('node:fs/promises');
 await copyFile(new URL('../../app/example-repetitive.json', import.meta.url), new URL('repetitive.json', out));
+
+// A large skill with real near-copies: more comparing than one pass allows (the result is partial).
+{
+  const { heavyWorkspace } = await import('../helpers/heavy.js');
+  const { exportBundle } = await import('../../core/bundle.js');
+  await writeFile(new URL('heavy.json', out), exportBundle(heavyWorkspace(2000, 120), { now: '2026-01-01T00:00:00Z', tool: 'test' }));
+}

@@ -8,6 +8,7 @@ Run: npm run test:page        Exit code 0 means every check passed and no page l
 import mimetypes
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -1315,6 +1316,19 @@ def test_restore_and_cap_never_cost_a_call(browser):
     context.close()
 
 
+def test_signals_on_a_heavy_skill(browser):
+    context = new_context(browser, example="heavy.json")
+    page = open_page(context)
+    started = time.time()
+    page.wait_for_selector('html[data-signals="ready"]', timeout=20000)
+    took = time.time() - started
+    check("2,000 long units with near-copies: findings are ready within three seconds of the page", took < 3.0, f"{took:.2f}s")
+    page.locator("#candidates-toggle").click()
+    note = page.locator("#candidates .candidates-note").inner_text()
+    check("and the page says the comparison was only partial", "只比对了一部分" in note, note)
+    context.close()
+
+
 def test_help_covers_tidy(browser):
     context = new_context(browser)
     page = open_page(context)
@@ -1326,7 +1340,7 @@ def test_help_covers_tidy(browser):
 
 
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_help_covers_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_help_covers_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

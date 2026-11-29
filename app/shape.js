@@ -6,7 +6,7 @@ import { T } from './text.js';
 
 /**
  * The strip of findings under the suggestion list.
- * view: { total (open findings), open (strip expanded), list: [{ id, note, units: [{ id, label }] }] (at most three), busy }
+ * view: { total (open findings), open (strip expanded), partial (the skill was too large to compare in full), list: [{ id, note, units: [{ id, label }] }] (at most three), busy }
  * actions: { toggle(), reveal(unitId), take(candidateId), dismiss(candidateId) }
  */
 export function renderCandidates(root, view, actions) {
@@ -15,7 +15,7 @@ export function renderCandidates(root, view, actions) {
   fill(root,
     h('button', { type: 'button', class: 'link', id: 'candidates-toggle', 'aria-expanded': String(view.open), onclick: actions.toggle }, T.shape.found(view.total)),
     view.open ? h('div', { class: 'candidates-body' },
-      h('p', { class: 'candidates-note' }, T.shape.note),
+      h('p', { class: 'candidates-note' }, T.shape.note, view.partial ? ` ${T.shape.partial}` : null),
       h('ul', {}, view.list.map(c => h('li', { class: 'candidate', dataset: { id: c.id, units: c.units.map(u => u.id).join(' ') } },
         h('p', { class: 'candidate-text' }, c.note),
         h('div', { class: 'candidate-units' }, c.units.slice(0, 6).map(u =>

@@ -157,7 +157,7 @@ async function runAnalysis(s, thread, text) {
   abortTurn = () => abort.abort();
   state.set({ threads: putThread(s.threads, thread), running: { threadId: thread.id } });
   talk.progress(0);
-  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, signals: thread.kind === 'tidy' ? findSignals(s.ws) : undefined, onProgress: p => { if (currentRun === run) talk.progress(p.chars); } });
+  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, signals: thread.kind === 'tidy' ? (s.signals && signalsFor === s.ws.files ? s.signals : findSignals(s.ws)) : undefined, onProgress: p => { if (currentRun === run) talk.progress(p.chars); } });
   if (currentRun !== run) return;                                    // the workspace was replaced, or a newer turn started
   currentRun = null;
   abortTurn = null;
@@ -497,11 +497,11 @@ state.subscribe((next, prev) => {
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
   }
   if (next.ws !== prev.ws) scheduleSignals();
-  if (['candidates', 'shapeOpen', 'threadId', 'running', 'ws', 'canCall'].some(k => next[k] !== prev[k])) {
+  if (['candidates', 'shapeOpen', 'threadId', 'running', 'ws', 'canCall', 'signals'].some(k => next[k] !== prev[k])) {
     const open = next.candidates.filter(c => c.state === 'open');
     candidatesRoot.hidden = Boolean(next.threadId);
     if (!next.threadId) renderCandidates(candidatesRoot, {
-      total: open.length, open: next.shapeOpen, busy: Boolean(next.running) || !next.canCall,
+      total: open.length, open: next.shapeOpen, busy: Boolean(next.running) || !next.canCall, partial: Boolean(next.signals && next.signals.partial),
       list: shown(next.candidates).map(c => ({ id: c.id, note: c.note, units: c.evidence.units.map(id => next.ws.byId.get(id)).filter(Boolean).map(n => ({ id: n.id, label: `${whereOf(next.ws, n)} · ${n.name}` })) })),
     }, candidateActions);
   }
