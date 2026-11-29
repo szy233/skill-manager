@@ -9,8 +9,15 @@ import { createState } from '../app/state.js';
 test('app/example.json is the example skill as a bundle, and is up to date', async () => {
   const text = await readFile('app/example.json', 'utf8');
   const ws = importBundle(text, { today: '2026-01-01' });
-  assert.deepEqual([...ws.files], [...await readDir('examples')]);
+  assert.deepEqual([...ws.files], [...await readDir('examples')].filter(([path]) => path.startsWith('reading-notes/')));
   assert.equal(text, await buildExample());
+});
+
+test('app/example-repetitive.json is the repetitive example, and is up to date', async () => {
+  const text = await readFile('app/example-repetitive.json', 'utf8');
+  const ws = importBundle(text, { today: '2026-01-01' });
+  assert.deepEqual(ws.tree.children.map(s => s.name), ['meeting-notes']);
+  assert.equal(text, await buildExample('meeting-notes'));
 });
 
 test('createState merges patches and tells every subscriber once', () => {

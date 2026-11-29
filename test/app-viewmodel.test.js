@@ -34,7 +34,7 @@ test('layers, containers and unknown ids', () => {
 });
 
 test('an artifact reference is an item with no target', async () => {
-  const ex = openWorkspace({ files: await readDir('examples'), today: 't' });
+  const ex = openWorkspace({ files: new Map([...(await readDir('examples'))].filter(([path]) => path.startsWith('reading-notes/'))), today: 't' });
   const out = card(ex, 'reading-notes.skill/steps#8').out;
   assert.deepEqual(out, [{ type: 'artifact', label: '产物', items: [{ id: null, name: 'NOTES.md', where: '' }] }]);
 });

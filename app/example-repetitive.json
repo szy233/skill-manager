@@ -1,0 +1,1089 @@
+{
+ "format": "skill-bubble/bundle@1",
+ "exported": "2026-01-01T00:00:00Z",
+ "tool": "0.3.0",
+ "files": {
+  "meeting-notes/SKILL.md": {
+   "text": "---\nname: meeting-notes\ndescription: >-\n  Turn a meeting transcript or rough notes into minutes people will read:\n  decisions, action items with owners, and open questions. Use when the user\n  shares a transcript, a recording summary or scribbled notes and asks for\n  \"minutes\", \"notes from the meeting\", \"action items\" or \"a recap\".\n---\n# Meeting notes\n\nMinutes exist so that people who were not in the room know what was decided and who does what next. They are not a transcript. This skill has grown over many meetings, and it shows: several rules were added more than once.\n\n## When to use\n\n- The user shares a transcript, a recording summary or rough notes and wants minutes.\n- The user asks only for the action items from a meeting.\n- The user wants a recap to send to people who missed the meeting.\n- Not for interviews or one-to-one coaching sessions: those are private and get no minutes.\n\n## Before you start\n\n1. Read `references/format.md` and keep its headings in the same order.\n2. Ask for the list of attendees if the transcript does not name them.\n3. Ask which team channel the minutes will be posted in.\n4. See `references/templates.md` for the layout of recurring meetings.\n5. Check the date and the time zone of the meeting before writing either down.\n\n## Steps\n\n1. List the decisions first. Decisions go at the top of the minutes, before anything else.\n2. Write every action item with one owner and a due date.\n3. List the questions that stayed open, each with the person who will chase it.\n4. Leave out small talk.\n5. Keep the minutes under one page.\n6. Send the minutes by email to all attendees.\n7. Send the minutes within 24 hours of the meeting.\n8. Save the minutes as MINUTES.md in the project folder, newest meeting on top.\n\n## Writing rules\n\n- Use the attendees' full names the first time, and first names after that.\n- Never record who said what in a disagreement; record the positions that were taken.\n- Keep the minutes under one page!\n- Write in the past tense for what happened and the future tense for what will happen.\n- Open with what was decided, ahead of every other part of the minutes.\n- Numbers are copied exactly, with their units.\n- Do not editorialize: no \"great discussion\", no \"unfortunately\".\n- One sentence per decision. If a decision needs two sentences, it is two decisions.\n\n## Action items\n\n- Every action item has one owner and a due date.\n- An action item starts with a verb.\n- If nobody took an item in the meeting, write \"owner: not assigned\" and list it under open questions as well.\n- Do not invent a due date. If none was said, write \"due: not set\".\n- Group action items by owner when there are more than six.\n\n## Formatting\n\n- Follow the headings in `references/format.md`.\n- keep the minutes under one page.\n- Use a plain list for action items, not a table.\n- Dates are written as 2026-03-14, never as 3/14.\n- Times carry their time zone.\n\n## Edge cases\n\n- When two people disagreed, never record who said what; record the positions that were taken.\n- Use attendees' full names the first time and first names after that.\n- If the transcript is cut off, say so at the top and do not guess the ending.\n- If the meeting ran in two languages, write the minutes in the language of the invitation.\n- Leave out the chit-chat at the start and the goodbyes at the end.\n- A decision that reverses an earlier decision names the earlier one and its date.\n\n## Confidential items\n\nWhen part of a meeting is marked confidential, the minutes must still show that the part happened, how long it took and who was present for it, because people who read the minutes later need to know that a decision exists even when they are not allowed to read it. Write one line in the place where the item would have gone, with the words \"confidential item\" and the name of the person who can be asked about it, and nothing else about its content. Do not paraphrase the confidential part, do not hint at its topic, and do not list its action items in the main list; put them in a separate file that only the named person receives. If someone asks later why the minutes are silent on a topic, the answer is that line. If the whole meeting was confidential, do not write minutes at all: tell the user so, and offer a one-line record for the calendar instead. If you are not sure whether an item was meant to be confidential, ask the user before writing anything about it, and treat it as confidential until they answer.\n\n## After the meeting\n\n- Post the minutes in the team channel instead of emailing them; email only the people outside the team.\n- Send the minutes within 24 hours of the meeting.\n- Each action item needs one owner and a due date.\n- A week later, check which action items are done and add a line under each.\n- Corrections from attendees are applied to the minutes, with the date of the correction.\n"
+  },
+  "meeting-notes/references/format.md": {
+   "text": "# Format\n\nThe headings of a set of minutes, in this order.\n\n## 1. Header\n\n- Meeting name, date, time with time zone.\n- Attendees, and who was absent.\n\n## 2. Decisions\n\n- One sentence each.\n- The person who will carry the decision out.\n\n## 3. Action items\n\n- Verb first, then the owner, then the due date.\n\n## 4. Open questions\n\n- The question, and who will chase it.\n"
+  }
+ },
+ "config": {
+  "version": 1,
+  "skills": {
+   "meeting-notes": {
+    "short": "meeting-notes"
+   }
+  },
+  "landing": "direct",
+  "count": "mixed",
+  "records": [],
+  "protected": [],
+  "guarded": [],
+  "numbers": [
+   "(^|/)(params|parameters|thresholds|limits|constants)\\.md$"
+  ],
+  "budgets": [
+   {
+    "key": "meeting-notes",
+    "label": "meeting-notes",
+    "cap": 999,
+    "match": "^meeting-notes/.*\\.md$"
+   }
+  ],
+  "artifacts": [],
+  "expandFences": [],
+  "ruleRefs": [],
+  "refRules": []
+ },
+ "registry": {
+  "version": 1,
+  "nodes": {
+   "meeting-notes": {
+    "created": "2026-01-01",
+    "key": "meeting-notes",
+    "skill": "meeting-notes",
+    "kind": "skill",
+    "name": "meeting-notes",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     9,
+     85
+    ],
+    "fp": "490ea614696d8de1",
+    "txt": "meeting-notes turn a meeting transcript or rough notes into minutes people will read: decisions, action items with owners, and open questions. use when the user shares a transcript, a recording summary or scribbled notes and asks for \"minutes\", \"notes from the meeting\", \"action items\" or \"a recap\". minutes exist so that people who were not in the room know what was decided and who does what next. they are not a transcript. this skill has grown over many meetings, and it shows: several rules were added more than once.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format",
+    "skill": "meeting-notes",
+    "kind": "file",
+    "name": "format.md",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     1,
+     21
+    ],
+    "fp": "5186e526d3228c30",
+    "txt": "format.md the headings of a set of minutes, in this order.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/1-header": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/1-header",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "1. Header",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     5,
+     8
+    ],
+    "fp": "b26a8ceb508285a7",
+    "txt": "1. header",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/1-header#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/1-header#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Meeting name, date, time with time zone.",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     7,
+     7
+    ],
+    "fp": "bd196717bda6a9c9",
+    "txt": "meeting name, date, time with time zone. - meeting name, date, time with time zone.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/1-header#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/1-header#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Attendees, and who was absent.",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     8,
+     8
+    ],
+    "fp": "20cd28480fa08b99",
+    "txt": "attendees, and who was absent. - attendees, and who was absent.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/2-decisions": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/2-decisions",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "2. Decisions",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     10,
+     13
+    ],
+    "fp": "488b2c323b425c81",
+    "txt": "2. decisions",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/2-decisions#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/2-decisions#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "One sentence each.",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     12,
+     12
+    ],
+    "fp": "fef70af28b816fa2",
+    "txt": "one sentence each. - one sentence each.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/2-decisions#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/2-decisions#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "The person who will carry the decision…",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     13,
+     13
+    ],
+    "fp": "8ae4e3bc7a3e0d3d",
+    "txt": "the person who will carry the decision… - the person who will carry the decision out.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/3-action-items": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/3-action-items",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "3. Action items",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     15,
+     17
+    ],
+    "fp": "12c1c3df4e8bc2f7",
+    "txt": "3. action items - verb first, then the owner, then the due date.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.format/4-open-questions": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:format/4-open-questions",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "4. Open questions",
+    "file": "meeting-notes/references/format.md",
+    "lines": [
+     19,
+     21
+    ],
+    "fp": "f13693b8f551326d",
+    "txt": "4. open questions - the question, and who will chase it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Action items",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     50,
+     56
+    ],
+    "fp": "59304a5671c8bfd4",
+    "txt": "action items",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Every action item has one owner and…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     52,
+     52
+    ],
+    "fp": "f859cd569ee40127",
+    "txt": "every action item has one owner and… - every action item has one owner and a due date.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "An action item starts with a verb.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     53,
+     53
+    ],
+    "fp": "3336aa7f265721dc",
+    "txt": "an action item starts with a verb. - an action item starts with a verb.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "If nobody took an item in the…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     54,
+     54
+    ],
+    "fp": "2c21cf61cb2c5231",
+    "txt": "if nobody took an item in the… - if nobody took an item in the meeting, write \"owner: not assigned\" and list it under open questions as well.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Do not invent a due date. If…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     55,
+     55
+    ],
+    "fp": "6d413e3b0325ea55",
+    "txt": "do not invent a due date. if… - do not invent a due date. if none was said, write \"due: not set\".",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/action-items#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/action-items#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Group action items by owner when there…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     56,
+     56
+    ],
+    "fp": "8467a7d63963b989",
+    "txt": "group action items by owner when there… - group action items by owner when there are more than six.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "After the meeting",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     79,
+     85
+    ],
+    "fp": "fc9ceae347e8bf95",
+    "txt": "after the meeting",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Post the minutes in the team channel…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     81,
+     81
+    ],
+    "fp": "a2f05e0c2bdd3816",
+    "txt": "post the minutes in the team channel… - post the minutes in the team channel instead of emailing them; email only the people outside the team.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Send the minutes within 24 hours of…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     82,
+     82
+    ],
+    "fp": "1cb70c07818446f1",
+    "txt": "send the minutes within 24 hours of… - send the minutes within 24 hours of the meeting.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Each action item needs one owner and…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     83,
+     83
+    ],
+    "fp": "6e95db39513bc0af",
+    "txt": "each action item needs one owner and… - each action item needs one owner and a due date.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "A week later, check which action items…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     84,
+     84
+    ],
+    "fp": "8c42a9c3b65eb183",
+    "txt": "a week later, check which action items… - a week later, check which action items are done and add a line under each.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/after-the-meeting#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/after-the-meeting#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Corrections from attendees are applied to the…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     85,
+     85
+    ],
+    "fp": "d5bf836bc0479c6e",
+    "txt": "corrections from attendees are applied to the… - corrections from attendees are applied to the minutes, with the date of the correction.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Before you start",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     20,
+     26
+    ],
+    "fp": "994583410076e114",
+    "txt": "before you start",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "1. Read references/format.md and keep its headings in…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     22,
+     22
+    ],
+    "fp": "e6259d0da75ec600",
+    "txt": "1. read references/format.md and keep its headings in… 1. read references/format.md and keep its headings in the same order.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "2. Ask for the list of attendees if…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     23,
+     23
+    ],
+    "fp": "4f6759e98b43664c",
+    "txt": "2. ask for the list of attendees if… 2. ask for the list of attendees if the transcript does not name them.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "3. Ask which team channel the minutes will…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     24,
+     24
+    ],
+    "fp": "2e91cf74a7e88694",
+    "txt": "3. ask which team channel the minutes will… 3. ask which team channel the minutes will be posted in.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "4. See references/templates.md for the layout of recurring…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     25,
+     25
+    ],
+    "fp": "84c07cf8f912c605",
+    "txt": "4. see references/templates.md for the layout of recurring… 4. see references/templates.md for the layout of recurring meetings.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/before-you-start#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/before-you-start#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "5. Check the date and the time zone…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     26,
+     26
+    ],
+    "fp": "8a4d3f717f146774",
+    "txt": "5. check the date and the time zone… 5. check the date and the time zone of the meeting before writing either down.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/confidential-items": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/confidential-items",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Confidential items",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     75,
+     77
+    ],
+    "fp": "4bf3ec409894199d",
+    "txt": "confidential items when part of a meeting is marked confidential, the minutes must still show that the part happened, how long it took and who was present for it, because people who read the minutes later need to know that a decision exists even when they are not allowed to read it. write one line in the place where the item would have gone, with the words \"confidential item\" and the name of the person who can be asked about it, and nothing else about its content. do not paraphrase the confidential part, do not hint at its topic, and do not list its action items in the main list; put them in a separate file that only the named person receives. if someone asks later why the minutes are silent on a topic, the answer is that line. if the whole meeting was confidential, do not write minutes at all: tell the user so, and offer a one-line record for the calendar instead. if you are not sure whether an item was meant to be confidential, ask the user before writing anything about it, and treat it as confidential until they answer.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Edge cases",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     66,
+     73
+    ],
+    "fp": "3c7032c77191f7e4",
+    "txt": "edge cases",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "When two people disagreed, never record who…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     68,
+     68
+    ],
+    "fp": "c3b5afe5c68dff1e",
+    "txt": "when two people disagreed, never record who… - when two people disagreed, never record who said what; record the positions that were taken.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Use attendees' full names the first time…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     69,
+     69
+    ],
+    "fp": "9b447de36ac490a4",
+    "txt": "use attendees' full names the first time… - use attendees' full names the first time and first names after that.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "If the transcript is cut off, say…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     70,
+     70
+    ],
+    "fp": "72d6c650b9b2e6dc",
+    "txt": "if the transcript is cut off, say… - if the transcript is cut off, say so at the top and do not guess the ending.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "If the meeting ran in two languages,…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     71,
+     71
+    ],
+    "fp": "a739f20fd2e0937c",
+    "txt": "if the meeting ran in two languages,… - if the meeting ran in two languages, write the minutes in the language of the invitation.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Leave out the chit-chat at the start…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     72,
+     72
+    ],
+    "fp": "859fe2cbbbb7a64a",
+    "txt": "leave out the chit-chat at the start… - leave out the chit-chat at the start and the goodbyes at the end.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/edge-cases#6": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/edge-cases#6",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "A decision that reverses an earlier decision…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     73,
+     73
+    ],
+    "fp": "193ddfd679417042",
+    "txt": "a decision that reverses an earlier decision… - a decision that reverses an earlier decision names the earlier one and its date.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Formatting",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     58,
+     64
+    ],
+    "fp": "5b4cda6058ea5496",
+    "txt": "formatting",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Follow the headings in references/format.md.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     60,
+     60
+    ],
+    "fp": "3c4d034e5ef66ae4",
+    "txt": "follow the headings in references/format.md. - follow the headings in references/format.md .",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "keep the minutes under one page.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     61,
+     61
+    ],
+    "fp": "5460c409fd360529",
+    "txt": "keep the minutes under one page. - keep the minutes under one page.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Use a plain list for action items,…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     62,
+     62
+    ],
+    "fp": "54d1c3346cfbaa94",
+    "txt": "use a plain list for action items,… - use a plain list for action items, not a table.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Dates are written as 2026-03-14, never as…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     63,
+     63
+    ],
+    "fp": "220b6237c99b4367",
+    "txt": "dates are written as 2026-03-14, never as… - dates are written as 2026-03-14, never as 3/14.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/formatting#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/formatting#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Times carry their time zone.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     64,
+     64
+    ],
+    "fp": "2a5a7c0973da7296",
+    "txt": "times carry their time zone. - times carry their time zone.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Steps",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     28,
+     37
+    ],
+    "fp": "6578912eabc4ebb2",
+    "txt": "steps",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "1. List the decisions first. Decisions go at…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     30,
+     30
+    ],
+    "fp": "a5bd9d9bc10c33cc",
+    "txt": "1. list the decisions first. decisions go at… 1. list the decisions first. decisions go at the top of the minutes, before anything else.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "2. Write every action item with one owner…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     31,
+     31
+    ],
+    "fp": "ada6a110e0cf9add",
+    "txt": "2. write every action item with one owner… 2. write every action item with one owner and a due date.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "3. List the questions that stayed open, each…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     32,
+     32
+    ],
+    "fp": "a96407509415a789",
+    "txt": "3. list the questions that stayed open, each… 3. list the questions that stayed open, each with the person who will chase it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "4. Leave out small talk.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     33,
+     33
+    ],
+    "fp": "53a88c98540092ac",
+    "txt": "4. leave out small talk. 4. leave out small talk.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "5. Keep the minutes under one page.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     34,
+     34
+    ],
+    "fp": "b1125aa21a6bd3d6",
+    "txt": "5. keep the minutes under one page. 5. keep the minutes under one page.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#6": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#6",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "6. Send the minutes by email to all…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     35,
+     35
+    ],
+    "fp": "7cec2f94f3dbcf93",
+    "txt": "6. send the minutes by email to all… 6. send the minutes by email to all attendees.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#7": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#7",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "7. Send the minutes within 24 hours of…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     36,
+     36
+    ],
+    "fp": "09daa63f33652ea0",
+    "txt": "7. send the minutes within 24 hours of… 7. send the minutes within 24 hours of the meeting.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/steps#8": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/steps#8",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "8. Save the minutes as MINUTES.md in the…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     37,
+     37
+    ],
+    "fp": "534a29fbfd99de33",
+    "txt": "8. save the minutes as minutes.md in the… 8. save the minutes as minutes.md in the project folder, newest meeting on top.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/when-to-use": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/when-to-use",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "When to use",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     13,
+     18
+    ],
+    "fp": "78cb646458d36623",
+    "txt": "when to use",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/when-to-use#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/when-to-use#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "The user shares a transcript, a recording…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     15,
+     15
+    ],
+    "fp": "28eddba91b31e104",
+    "txt": "the user shares a transcript, a recording… - the user shares a transcript, a recording summary or rough notes and wants minutes.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/when-to-use#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/when-to-use#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "The user asks only for the action…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     16,
+     16
+    ],
+    "fp": "e46a16dc61dc204f",
+    "txt": "the user asks only for the action… - the user asks only for the action items from a meeting.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/when-to-use#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/when-to-use#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "The user wants a recap to send…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     17,
+     17
+    ],
+    "fp": "e001dae1f7074c2e",
+    "txt": "the user wants a recap to send… - the user wants a recap to send to people who missed the meeting.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/when-to-use#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/when-to-use#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Not for interviews or one-to-one coaching sessions:…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     18,
+     18
+    ],
+    "fp": "0f73291adb24a649",
+    "txt": "not for interviews or one-to-one coaching sessions:… - not for interviews or one-to-one coaching sessions: those are private and get no minutes.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules",
+    "skill": "meeting-notes",
+    "kind": "section",
+    "name": "Writing rules",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     39,
+     48
+    ],
+    "fp": "65f9686caa7871e7",
+    "txt": "writing rules",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#1": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#1",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Use the attendees' full names the first…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     41,
+     41
+    ],
+    "fp": "ce944fd8653f8128",
+    "txt": "use the attendees' full names the first… - use the attendees' full names the first time, and first names after that.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#2": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#2",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Never record who said what in a…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     42,
+     42
+    ],
+    "fp": "11f0992d910b7fcf",
+    "txt": "never record who said what in a… - never record who said what in a disagreement; record the positions that were taken.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#3": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#3",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Keep the minutes under one page!",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     43,
+     43
+    ],
+    "fp": "8e55209879bf1e18",
+    "txt": "keep the minutes under one page! - keep the minutes under one page!",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#4": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#4",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Write in the past tense for what…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     44,
+     44
+    ],
+    "fp": "8f26607af940b05d",
+    "txt": "write in the past tense for what… - write in the past tense for what happened and the future tense for what will happen.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#5": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#5",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Open with what was decided, ahead of…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     45,
+     45
+    ],
+    "fp": "cd0963a0ace1d0ee",
+    "txt": "open with what was decided, ahead of… - open with what was decided, ahead of every other part of the minutes.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#6": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#6",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Numbers are copied exactly, with their units.",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     46,
+     46
+    ],
+    "fp": "e51706c09b16f69d",
+    "txt": "numbers are copied exactly, with their units. - numbers are copied exactly, with their units.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#7": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#7",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "Do not editorialize: no \"great discussion\", no…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     47,
+     47
+    ],
+    "fp": "211db4ecd11475ed",
+    "txt": "do not editorialize: no \"great discussion\", no… - do not editorialize: no \"great discussion\", no \"unfortunately\".",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "meeting-notes.skill/writing-rules#8": {
+    "created": "2026-01-01",
+    "key": "meeting-notes:skill/writing-rules#8",
+    "skill": "meeting-notes",
+    "kind": "rule",
+    "name": "One sentence per decision. If a decision…",
+    "file": "meeting-notes/SKILL.md",
+    "lines": [
+     48,
+     48
+    ],
+    "fp": "801b9ab2f8d41359",
+    "txt": "one sentence per decision. if a decision… - one sentence per decision. if a decision needs two sentences, it is two decisions.",
+    "status": "live",
+    "seen": "2026-01-01"
+   }
+  }
+ },
+ "changeSets": [],
+ "history": [],
+ "trash": []
+}

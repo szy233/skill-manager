@@ -10,3 +10,4 @@ export { validate, stampChangeSet, checkEvidence } from './validate.js';
 export { ApplyError } from './splice.js';
 export { applyChangeSet, undo, LandError, UndoError } from './apply.js';
 export { exportBundle, importBundle, BundleError, BUNDLE_FORMAT } from './bundle.js';
+export { findSignals } from './signals.js';

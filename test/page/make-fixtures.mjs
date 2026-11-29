@@ -47,7 +47,8 @@ await writeFile(new URL('replies.json', out), JSON.stringify(Object.fromEntries(
 // The example as its owner might govern it: export only, with the numbers file guarded.
 const { readDir } = await import('../../core/node/fs.js');
 const { fileURLToPath } = await import('node:url');
-const governed = openWorkspace({ files: await readDir(fileURLToPath(new URL('../../examples', import.meta.url))), today: '2026-01-01', config: {
+const exampleFiles = new Map([...(await readDir(fileURLToPath(new URL('../../examples', import.meta.url))))].filter(([path]) => path.startsWith('reading-notes/')));
+const governed = openWorkspace({ files: exampleFiles, today: '2026-01-01', config: {
   landing: 'export', guarded: ['^reading-notes/references/limits\\.md$'],
   budgets: [{ key: 'rn', label: 'reading-notes', match: '^reading-notes/', cap: 876 }] } });
 await writeFile(new URL('governed.json', out), exportBundle(governed, { now: '2026-01-01T00:00:00Z', tool: 'test' }));

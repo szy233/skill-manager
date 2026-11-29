@@ -4,7 +4,7 @@ import { readDir } from '../core/node/fs.js';
 import { openWorkspace, validate, applyChangeSet, undo, normalizeChangeSet, walk } from '../core/index.js';
 import { uncoveredLines } from '../core/parse.js';
 
-const open = async (extra = {}) => openWorkspace({ files: await readDir('examples'), today: '2026-01-01', ...extra });
+const open = async (extra = {}) => openWorkspace({ files: new Map([...(await readDir('examples'))].filter(([path]) => path.startsWith('reading-notes/'))), today: '2026-01-01', ...extra });
 
 test('the example skill opens with no config and nothing unresolved', async () => {
   const ex = await open();
