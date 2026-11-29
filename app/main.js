@@ -1,31 +1,27 @@
 // Boot: open the example at once, then (later tasks) swap in what the person saved.
 
 import { importBundle } from '../core/index.js';
-import { isUnit, walk } from '../core/graph.js';
 import { createState } from './state.js';
+import { renderBar, renderNotices } from './chrome.js';
 import { T } from './text.js';
 
-const root = document.getElementById('app');
-const state = createState({ ws: null, source: 'example' });
+const el = id => document.getElementById(id);
+const state = createState({ ws: null, source: 'example', notices: [] });
 
-function render({ ws }) {
-  root.textContent = '';
-  if (!ws) return;
-  for (const skill of ws.tree.children) {
-    let units = 0;
-    walk(skill, n => { if (isUnit(n)) units++; });
-    const line = document.createElement('p');
-    line.dataset.skill = skill.id;
-    line.textContent = `${skill.name} · ${T.units(units)}`;
-    root.append(line);
-  }
-}
-state.subscribe(render);
+const actions = {
+  onSwitch() {},
+  onHelp() {},
+};
+
+state.subscribe((next, prev) => {
+  if (next.ws && next.ws !== prev.ws) renderBar(el('bar'), next.ws, actions);
+  if (next.notices !== prev.notices) renderNotices(el('notices'), next.notices);
+});
 
 try {
   const text = await (await fetch('app/example.json')).text();
   state.set({ ws: importBundle(text), source: 'example' });
 } catch (e) {
-  root.textContent = T.loadingFailed;
+  state.set({ notices: [{ id: 'boot', tone: 'warn', text: T.loadingFailed }] });
   throw e;
 }

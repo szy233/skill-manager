@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Skill Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="app/styles.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -11,7 +14,37 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
-<main id="app"></main>
+<div class="app" id="app">
+  <header class="bar" id="bar">
+    <span class="wordmark">Skill Manager</span>
+  </header>
+  <div class="notices" id="notices"></div>
+  <main class="zones" id="zones">
+    <section class="zone zone-map" id="zone-map" aria-labelledby="zone-map-title">
+      <header class="zone-head">
+        <div class="zone-title">
+          <h2 id="zone-map-title">结构</h2>
+          <p class="zone-purpose">这个 skill 由哪些部分组成，谁引用了谁。</p>
+        </div>
+        <div class="zone-tools" id="map-tools"></div>
+      </header>
+      <div class="map-wrap" id="map-wrap">
+        <svg id="map" role="img" aria-label="skill 的结构图"></svg>
+        <aside class="drawer" id="drawer" hidden></aside>
+      </div>
+    </section>
+    <section class="zone zone-talk" id="zone-talk" aria-labelledby="zone-talk-title">
+      <header class="zone-head">
+        <div class="zone-title">
+          <h2 id="zone-talk-title">对话</h2>
+          <p class="zone-purpose">用一两句话说你想让这个 skill 怎么变。</p>
+        </div>
+      </header>
+      <div class="zone-body" id="talk"></div>
+    </section>
+  </main>
+</div>
+<div id="dialog-root"></div>
 <script type="module" src="app/main.js"></script>
 </body>
 </html>

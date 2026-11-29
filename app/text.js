@@ -3,6 +3,14 @@
 export const T = {
   appName: 'Skill Manager',
   units: n => `${n} 个单元`,
+  wordsUnit: '词',
+  switchSkill: '换一个 skill',
+  help: '帮助',
+  dismiss: '知道了',
+  governed: '只导出',
+  governedHint: '这个 skill 的主人设了规矩：页面只给出改动清单，不直接改文件。',
+  budgetHint: { ok: '体量在预算之内。', near: '快到预算上限了。再加内容之前，先看看有没有可以合并的。', over: '已经超过预算上限。新增内容需要同时删减别处。' },
+  budgetFlag: { near: '接近上限', over: '超出上限' },
   loadingFailed: '示例没有载入成功。刷新页面再试一次。',
 
   kind: { skill: 'Skill', file: '文件', script: '脚本', section: '小节', rule: '规则', prose: '正文', table: '表格', code: '代码', frontmatter: '触发描述' },

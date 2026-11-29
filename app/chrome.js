@@ -1,0 +1,48 @@
+// The top bar and the notices under it.
+
+import { h, fill } from './dom.js';
+import { summary, budgetBars } from './viewmodel.js';
+import { T } from './text.js';
+
+const number = n => n.toLocaleString('en-US');
+
+/** One budget group: a thin track, and "now / cap" beside it. */
+function budget(bar) {
+  const width = Math.min(100, Math.round(bar.ratio * 100));
+  return h('div', { class: `budget budget-${bar.state}`, title: T.budgetHint[bar.state] },
+    h('span', { class: 'budget-label' }, bar.label),
+    h('span', { class: 'budget-track', 'aria-hidden': 'true' }, h('span', { class: 'budget-fill', style: `width:${width}%` })),
+    h('span', { class: 'budget-count' }, `${number(bar.now)} / ${number(bar.cap)} ${T.wordsUnit}`),
+    bar.state !== 'ok' ? h('span', { class: 'budget-flag' }, T.budgetFlag[bar.state]) : null);
+}
+
+/**
+ * Draw the top bar for a workspace.
+ * actions: { onSwitch(), onHelp() }
+ */
+export function renderBar(bar, ws, actions) {
+  const s = summary(ws);
+  fill(bar,
+    h('span', { class: 'wordmark' }, T.appName),
+    h('div', { class: 'bar-skills' }, s.skills.map(skill =>
+      h('span', { class: 'bar-skill', dataset: { skill: skill.id } },
+        h('span', { class: 'bar-skill-name' }, skill.name),
+        h('span', { class: 'bar-skill-size' }, T.units(skill.units))))),
+    s.governed ? h('span', { class: 'tag', title: T.governedHint }, T.governed) : null,
+    h('div', { class: 'bar-budgets' }, budgetBars(ws).map(budget)),
+    h('div', { class: 'bar-actions' },
+      h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),
+      h('button', { type: 'button', class: 'quiet', id: 'open-help', onclick: actions.onHelp }, T.help)));
+}
+
+/**
+ * Draw the notices: short lines under the bar that say something the person should know.
+ * notices: [{ id, text, tone: 'plain' | 'warn', action?: { label, run }, dismiss?: fn }]
+ */
+export function renderNotices(root, notices) {
+  fill(root, notices.map(n =>
+    h('p', { class: `notice notice-${n.tone || 'plain'}`, dataset: { notice: n.id }, role: n.tone === 'warn' ? 'alert' : 'status' },
+      h('span', { class: 'notice-text' }, n.text),
+      n.action ? h('button', { type: 'button', class: 'link', onclick: n.action.run }, n.action.label) : null,
+      n.dismiss ? h('button', { type: 'button', class: 'link', 'aria-label': T.dismiss, onclick: n.dismiss }, T.dismiss) : null)));
+}

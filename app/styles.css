@@ -1,2 +1,128 @@
-/* Placeholder until the shell is designed (plan Task 5). */
+/* Skill Manager.
+   A desk with a text's structure on it: ink on cool paper, and one highlighter.
+   The highlighter (--mark) is the only accent and means one thing: this is where you are.
+   Controls are ink. State is shown in form (hatching, dotted outlines), not in extra hues. */
+
+:root {
+  --paper: #f7f8fa;        /* panels and the drawer */
+  --desk: #eceff3;         /* the ground the map sits on */
+  --ink: #1a2130;          /* text, outlines, controls */
+  --ink-2: #566074;        /* secondary text */
+  --rule: #d5dae2;         /* hairlines */
+  --mark: #ffe04a;         /* the highlighter */
+  --mark-ink: #1a2130;     /* text on the highlighter */
+  --alarm: #c8372d;        /* over budget, refusals */
+  --near: #9a6700;         /* close to a limit */
+  --dot: #cdd3dc;          /* the desk's dot grid */
+
+  --ui: "Schibsted Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --text: "Newsreader", "Songti SC", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --talk-width: 340px;
+  --drawer-width: 380px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #171c26; --desk: #10141c; --ink: #e9ecf2; --ink-2: #9aa4b5; --rule: #2b3342;
+    --mark: #f2cf3b; --mark-ink: #171c26; --alarm: #ff7b6b; --near: #e3b341; --dot: #252c3a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #171c26; --desk: #10141c; --ink: #e9ecf2; --ink-2: #9aa4b5; --rule: #2b3342;
+  --mark: #f2cf3b; --mark-ink: #171c26; --alarm: #ff7b6b; --near: #e3b341; --dot: #252c3a;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+body {
+  background: var(--desk); color: var(--ink);
+  font: 400 14px/1.5 var(--ui); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+h2 { font: 600 20px/1.2 var(--ui); letter-spacing: -0.01em; text-wrap: balance; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+[hidden] { display: none !important; }
+
+/* ---------- controls: ink, never the accent ---------- */
+button.quiet {
+  background: none; border: 1px solid var(--rule); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  white-space: nowrap;
+}
+button.quiet:hover { border-color: var(--ink); }
+button.solid {
+  background: var(--ink); color: var(--paper); border: 1px solid var(--ink); border-radius: 6px; padding: 6px 14px; cursor: pointer;
+}
+button.solid:disabled { background: none; color: var(--ink-2); border-color: var(--rule); cursor: default; }
+button.link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.tag { border: 1px solid var(--ink); border-radius: 3px; padding: 0 6px; font-size: 12px; line-height: 20px; white-space: nowrap; }
+
+/* ---------- frame ---------- */
+.app { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+.bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5);
+  padding: var(--s2) var(--s4); background: var(--paper); border-bottom: 1px solid var(--rule);
+}
+.wordmark { font-weight: 700; letter-spacing: -0.01em; }
+.bar-skills { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); min-width: 0; }
+.bar-skill { display: inline-flex; align-items: baseline; gap: var(--s2); min-width: 0; }
+.bar-skill-name { font-weight: 600; overflow-wrap: anywhere; }
+.bar-skill-size { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.bar-budgets { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); min-width: 0; }
+.bar-actions { display: flex; gap: var(--s2); margin-left: auto; }
+
+.budget { display: inline-flex; align-items: center; gap: var(--s2); font-size: 13px; min-width: 0; }
+.budget-label { color: var(--ink-2); overflow-wrap: anywhere; }
+.budget-track { width: 72px; height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; flex: none; }
+.budget-fill { display: block; height: 100%; background: var(--ink); }
+.budget-count { white-space: nowrap; }
+.budget-flag { white-space: nowrap; font-weight: 600; }
+.budget-near .budget-fill { background: var(--near); }
+.budget-near .budget-flag { color: var(--near); }
+.budget-over .budget-fill { background: var(--alarm); }
+.budget-over .budget-flag { color: var(--alarm); }
+
+.notices { display: flex; flex-direction: column; }
+.notice {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3);
+  padding: var(--s2) var(--s4); background: var(--paper); border-bottom: 1px solid var(--rule); font-size: 13px;
+}
+.notice-warn { border-left: 3px solid var(--alarm); }
+.notice-text { overflow-wrap: anywhere; }
+
+/* ---------- zones ---------- */
+.zones {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: var(--talk-width) minmax(0, 1fr);
+  grid-template-areas: "talk map";
+}
+.zone { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.zone-talk { grid-area: talk; background: var(--paper); border-right: 1px solid var(--rule); }
+.zone-map { grid-area: map; }
+.zone-head {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s2) var(--s4);
+  padding: var(--s4) var(--s4) var(--s3);
+}
+.zone-purpose { color: var(--ink-2); font-size: 13px; margin-top: 2px; max-width: 36em; }
+.zone-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.zone-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s4) var(--s4); }
+
+.map-wrap {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 20px 20px;
+  border-top: 1px solid var(--rule);
+}
+#map { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 900px) {
+  .zones { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "talk"; grid-template-rows: minmax(420px, 62vh) auto; overflow: auto; }
+  .zone-talk { border-right: 0; border-top: 1px solid var(--rule); }
+  .bar-actions { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
