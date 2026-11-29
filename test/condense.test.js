@@ -99,7 +99,8 @@ test('an AI list that makes any group larger cannot land, even under the cap', (
   const v = validate(ws, longer, { decisions: { op1: 'accept' } });
   assert.equal(v.ops[0].status, 'ok');
   assert.ok(v.budgets[0].after <= v.budgets[0].cap && v.budgets[0].delta > 0);
-  assert.deepEqual([v.canLand, v.reasons], [false, ['ai_net_increase:skill']]);
+  // P6: the group grew with no move into it, and so did the workspace as a whole
+  assert.deepEqual([v.canLand, v.reasons], [false, ['ai_net_increase:skill', 'ai_net_increase:workspace']]);
   assert.equal(validate(ws, csOf([rw(S2, '2. Keep it short and sweet and tidy.')]), { decisions: { op1: 'accept' } }).canLand, true, 'a person may grow the skill');
 });
 

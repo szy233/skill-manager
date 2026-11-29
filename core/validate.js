@@ -8,6 +8,7 @@ import { measureBudgets, walk } from './graph.js';
 import { sha1Hex } from './sha1.js';
 import { countWords } from './words.js';
 import { OPS } from './changeset.js';
+import { pathProblem, skillFileProblem, duplicatesOf, withNewSkills, fileText } from './newfile.js';
 
 const hasText = s => typeof s === 'string' && s.trim() !== '';
 const WHOLE = new Set(['root', 'skill', 'file', 'script']);
@@ -131,6 +132,24 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
     // 1. shape
     if (!OPS.includes(op.op)) return stop('void', 'unknown_op', `unknown op "${op.op}"`);
     if (byAi && op.op === 'add') return stop('void', 'ai_add', 'only the owner adds new content');
+    if (op.op === 'add_file') {
+      // A whole new file: it touches no existing unit, so most of what follows does not apply.
+      if (byAi) return stop('void', 'ai_add_file', 'only the owner starts a new file or a new skill');
+      if (!hasText(op.new_text)) return stop('void', 'missing_text', 'no text for the new file');
+      if (textProblem(op.new_text, true)) return stop('void', 'unbalanced_fence', 'the new file opens a code fence and never closes it');
+      const where = pathProblem(ws, cs, op);
+      if (where === 'bad_path') return stop('void', where, 'a new file goes at a relative path of at most eight parts, inside a folder, ending in .md, and not as a skill inside a skill');
+      if (where === 'exists') return stop('void', where, `${op.path} is already there`);
+      if (where === 'no_skill') return stop('void', where, `${op.path} is in no skill: its folder needs a SKILL.md in this set`);
+      if (skillFileProblem(op)) return stop('void', 'bad_skill_file', 'a new SKILL.md starts with front matter whose name is its folder\'s name and that has a description');
+      if (ws.config.records.includes(op.path.split('/').pop())) return stop('void', 'record_target', 'records are written directly, not through a change set');
+      out.notes.push('new_file');
+      if (ws.config.guarded.some(p => new RegExp(p).test(op.path)) && !ownerOk.includes(op.id)) {
+        out.status = 'held';
+        out.issues.push({ code: 'guarded', detail: 'changes here wait for the owner' });
+      }
+      return out;
+    }
     if (['rewrite', 'merge', 'add'].includes(op.op)) {
       if (!hasText(op.new_text)) return stop('void', 'missing_text', 'no new text');
       const problem = textProblem(op.new_text, op.op === 'add');
@@ -237,26 +256,50 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   // budgets: apply the counted ops to a scratch copy and count again
   const counted = ops.filter(o => o.status === 'ok' && (decisions === null || decisions[o.id] === 'accept')).map(o => o.id);
   const reasons = [];
-  let after = ws.budgets, changedFiles = new Map();
+
+  // A new file's units that repeat an existing unit wait for the person: drop them, keep them, or
+  // have the reply turn them into references.
+  const living = cs.ops.filter((o, i) => o.op === 'add_file' && ops[i].status !== 'void');
+  if (living.length) {
+    const dups = duplicatesOf(ws, cs, living);
+    for (const o of living) {
+      const kept = new Set(o.keep || []);
+      const open = [...(dups.get(o.id) || new Map())].filter(([key]) => !kept.has(key));
+      if (!open.length) continue;
+      const v = ops[cs.ops.indexOf(o)];
+      v.issues.push({ code: 'duplicates', detail: `${open.length} unit(s) of the new file repeat what is there: ${open.map(([, near]) => near[0].id).join(', ')}` });
+      if (counted.includes(o.id)) reasons.push(`unconfirmed_duplicates:${o.id}`);
+    }
+  }
+
+  let afterConfig = ws.config, after = ws.budgets, changedFiles = new Map();
   if (counted.length) {
     try {
       const { files } = applyOps(ws, cs.ops.filter(o => counted.includes(o.id)));
       changedFiles = files;
-      after = measureBudgets(new Map([...ws.files, ...files]), ws.config);
+      const merged = new Map([...ws.files, ...files]);
+      afterConfig = withNewSkills(ws.config, ws.files, merged);
+      after = measureBudgets(merged, afterConfig);
     } catch (e) {
       reasons.push(`cannot_apply:${e.code || 'error'}`);
     }
   } else reasons.push('nothing_to_land');
-  const budgets = ws.budgets.map((b, i) => {
-    const delta = after[i].now - b.now;
-    const over = after[i].now > b.cap;
-    return { key: b.key, label: b.label, cap: b.cap, before: b.now, after: after[i].now, delta, over, blocked: over && delta > 0 };
+  // A new skill brings its own group: it was 0 before.
+  const budgets = after.map(a => {
+    const b = ws.budgets.find(x => x.key === a.key) || { now: 0 };
+    const delta = a.now - b.now;
+    const over = a.now > a.cap;
+    return { key: a.key, label: a.label, cap: a.cap, before: b.now, after: a.now, delta, over, blocked: over && delta > 0 };
   });
   for (const b of budgets) if (b.blocked) reasons.push(`over_budget:${b.key}`);
   if (byAi) {
-    for (const b of budgets) if (b.delta > 0) reasons.push(`ai_net_increase:${b.key}`);
+    // A group grows only by text moved into it (a promote), and the workspace as a whole never grows.
+    const groupOf = new Map(afterConfig.budgets.map(g => [g.key, new RegExp(g.match)]));
+    const movedInto = key => cs.ops.some(o => o.op === 'move' && counted.includes(o.id) && groupOf.get(key).test((resolveId(ws, o.parent) || {}).file || ''));
+    for (const b of budgets) if (b.delta > 0 && !movedInto(b.key)) reasons.push(`ai_net_increase:${b.key}`);
+    if (budgets.reduce((sum, b) => sum + b.delta, 0) > 0) reasons.push('ai_net_increase:workspace');
     // A file that no group counts may not grow either: the reason names its path.
-    const groups = ws.config.budgets.map(g => new RegExp(g.match));
+    const groups = afterConfig.budgets.map(g => new RegExp(g.match));
     for (const [path, text] of changedFiles) {
       if (typeof text !== 'string' || groups.some(re => re.test(path))) continue;
       const before = ws.files.get(path);

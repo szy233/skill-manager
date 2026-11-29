@@ -6,9 +6,10 @@ export class ReplyError extends Error {
 }
 
 export const FORMAT = 'skill-bubble/changeset@1';
-export const OPS = ['rewrite', 'merge', 'add', 'retire', 'move', 'rename_term'];
+export const OPS = ['rewrite', 'merge', 'add', 'retire', 'move', 'rename_term', 'add_file'];
 const STATUSES = ['draft', 'landed', 'exported', 'discarded'];
-const OP_STRINGS = ['target', 'into', 'parent', 'from', 'to', 'new_text', 'why_new'];
+const OP_STRINGS = ['target', 'into', 'parent', 'from', 'to', 'new_text', 'why_new', 'path'];
+const WAYS = ['reference', 'adapt', 'new'];
 
 /** The JSON object that starts at text[start], or undefined when none parses from there. */
 const CUT = Symbol('cut off');
@@ -68,6 +69,13 @@ function buildOp(o, trusted) {
   if (Array.isArray(o.coverage)) op.coverage = rows(o.coverage, ['from', 'said', 'now']);
   if (Array.isArray(o.dropped)) op.dropped = rows(o.dropped, ['from', 'said', 'why']);
   if (typeof o.loosens === 'boolean') op.loosens = o.loosens;
+  // A new file: where each part of it comes from — a reference to a unit, a change to one, or new text.
+  if (Array.isArray(o.routes)) {
+    op.routes = o.routes.filter(r => isObject(r) && typeof r.what === 'string' && WAYS.includes(r.way)).slice(0, MAX_ROWS)
+      .map(r => ({ what: clip(r.what), way: r.way, ...(typeof r.unit === 'string' ? { unit: r.unit.slice(0, MAX_NAME) } : {}), ...(typeof r.op === 'string' ? { op: r.op.slice(0, MAX_NAME) } : {}) }));
+  }
+  // What the person kept or dropped of a new file: theirs, never a model's.
+  if (trusted) for (const k of ['keep', 'dropped_units']) if (Array.isArray(o[k])) op[k] = strings(o[k]).slice(0, MAX_ROWS);
   if (isObject(o.evidence)) {
     op.evidence = { type: clip(o.evidence.type), units: strings(o.evidence.units).slice(0, MAX_EVIDENCE_UNITS).map(clip) };
     if (typeof o.evidence.note === 'string') op.evidence.note = clip(o.evidence.note);

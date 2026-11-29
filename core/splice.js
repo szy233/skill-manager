@@ -61,7 +61,7 @@ export function renameScan(ws, from) {
 
 /**
  * Apply ops to the workspace's files.
- * Returns { files (changed paths only), pins, added, removed }:
+ * Returns { files (changed and created paths only), pins, added, removed }:
  *   pins     [{ sid, path, line }]  where each rewritten, merged-into or moved unit now starts
  *   added    [{ opId, path, line }] where each new unit starts
  *   removed  [{ sid, path, text, also, after, parent, adjacent }]  each retired or merged-away unit, with the anchored IDs inside it
@@ -173,6 +173,7 @@ export function applyOps(ws, ops) {
     if (!rewrittenDirectly.has(node)) fileOf(node.file).edits.push({ start: node.span[0], end: node.span[1], body: [descriptionLine(text)], lead: 0 });
   }
 
+  const created = new Map();                          // add_file: path → text
   for (const op of ops) {
     if (op.op === 'rename_term') continue;
     if (op.op === 'rewrite') replace(op, need(op, 'target'), op.new_text ?? '');
@@ -183,6 +184,9 @@ export function applyOps(ws, ops) {
       const n = need(op, 'target');
       const parent = need(op, 'parent', { allowContainer: true });
       insert(op, parent, remove(op, n, false), n.id);
+    } else if (op.op === 'add_file') {
+      if (ws.files.has(op.path) || created.has(op.path)) throw new ApplyError('exists', `${op.path} is already there`, op.id);
+      created.set(op.path, String(op.new_text ?? '').replace(/\n*$/, '\n'));   // as newfile.fileText writes it
     } else throw new ApplyError('unknown_op', `unknown op: ${op.op}`, op.id);
   }
 
@@ -231,5 +235,6 @@ export function applyOps(ws, ops) {
     else added.push({ opId: edit.opId, path, line: edit.line });
   }
   for (const p of renamePins) if (!pins.some(x => x.sid === p.sid)) pins.push(p);
+  for (const [path, text] of created) { files.set(path, text); added.push({ opId: ops.find(o => o.path === path && o.op === 'add_file').id, path, line: 1 }); }
   return { files, pins, added, removed };
 }

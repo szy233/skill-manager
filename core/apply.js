@@ -3,6 +3,7 @@
 import { validate, protectedDrift } from './validate.js';
 import { applyOps } from './splice.js';
 import { openWorkspace } from './workspace.js';
+import { withNewSkills } from './newfile.js';
 
 export class LandError extends Error {
   constructor(code, message, verdict = null) { super(message); this.name = 'LandError'; this.code = code; this.verdict = verdict; }
@@ -57,8 +58,10 @@ export function applyChangeSet(ws, csId, { decisions, ownerOk = [], allowGoverne
     }
   }
   const id = entryId ?? `h${ws.history.length + 1}`;
+  const merged = new Map([...ws.files, ...changed]);
+  const config = withNewSkills(ws.config, ws.files, merged);     // a new skill gets its own budget
   const next = openWorkspace({
-    files: new Map([...ws.files, ...changed]), config: ws.config, registry, today, pins,
+    files: merged, config, registry, today, pins,
     changeSets: ws.changeSets.map(c => (c.id === csId ? { ...c, status: 'landed' } : c)),
     trash: [...ws.trash, ...removed.map(r => ({ sid: r.sid, path: r.path, text: r.text, date: today, by: cs.id, entry: id, after: r.after, parent: r.parent, adjacent: r.adjacent }))],
   });
@@ -72,9 +75,10 @@ export function applyChangeSet(ws, csId, { decisions, ownerOk = [], allowGoverne
 
   const entry = {
     id, changeSet: cs.id, date: today, source: cs.source, applied: ops.map(o => o.id),
-    before: Object.fromEntries([...changed.keys()].map(p => [p, ws.files.get(p)])),
+    before: Object.fromEntries([...changed.keys()].map(p => [p, ws.files.has(p) ? ws.files.get(p) : null])),   // null: the landing made it
     after: Object.fromEntries(changed),
     registryPatch: registryPatch(ws.registry, next.registry),
+    ...(config !== ws.config ? { configBefore: structuredClone(ws.config) } : {}),
     undone: null,
   };
   return { ...next, history: [...ws.history, entry] };
@@ -100,8 +104,10 @@ export function undo(ws, entryId, { today = todayIso() } = {}) {
     if (before === null) delete registry.nodes[sid];
     else registry.nodes[sid] = structuredClone(before);
   }
+  const files = new Map(ws.files);
+  for (const [path, text] of Object.entries(entry.before)) { if (text === null) files.delete(path); else files.set(path, text); }
   return openWorkspace({
-    files: new Map([...ws.files, ...Object.entries(entry.before)]), config: ws.config, registry, today,
+    files, config: entry.configBefore || ws.config, registry, today,
     changeSets: ws.changeSets.map(c => (c.id === entry.changeSet ? { ...c, status: 'draft' } : c)),
     history: ws.history.map(h => (h.id === entryId ? { ...h, undone: today } : h)),
     trash: ws.trash.filter(t => t.entry !== entryId),
