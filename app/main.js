@@ -5,7 +5,7 @@ import { createState } from './state.js';
 import { renderBar, renderNotices, openDialog, closeDialog } from './chrome.js';
 import { readEntries } from './intake.js';
 import { entriesFromFiles, entriesFromDrop } from './files.js';
-import { connect, createSaver } from './persist.js';
+import { connect, createSaver, idbBackend } from './persist.js';
 import { createComposer, addSuggestion } from './composer.js';
 import { guide, helpContent } from './guide.js';
 import { createMap } from './map.js';
@@ -138,27 +138,48 @@ function dropNotice(match) {
 }
 
 // ---------- keeping the session between visits ----------
-let saver = null, unsaved = false, storeNoticeDismissed = false, exampleText = '';
+let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
+let changedWhileLoading = false, openedWhileLoading = false;
 const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone }; };
-/** Call after any change to the session. Before the store is known the change is remembered and saved once it is. */
-function persist() { if (saver) saver.request(); else unsaved = true; }
+/** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
+function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
-function onSaveState({ kind, saving, failed }) {
-  document.documentElement.dataset.save = saving ? 'saving' : failed ? 'failed' : 'idle';
+function onSaveState({ kind, saving, failed, conflict, held }) {
+  document.documentElement.dataset.save = saving ? 'saving' : conflict || held ? 'held' : failed ? 'failed' : 'idle';
   const { source, suggestions } = state.get();
   if (kind === 'memory') setNotice({ id: 'store', tone: 'warn', text: T.store.memory });
+  else if (kind === 'browser' && dbUnreachable) setNotice({ id: 'store', tone: 'warn', text: T.store.unreachable });
   else if (kind === 'browser' && !storeNoticeDismissed && (source === 'own' || suggestions.length))
     setNotice({ id: 'store', text: T.store.browser, dismiss: () => { storeNoticeDismissed = true; dropNotice('store'); } });
   else dropNotice('store');
-  if (failed && !saving) setNotice({ id: 'save-failed', tone: 'warn', text: T.store.saveFailed, action: { label: T.store.retry, run: persist } });
+  if (conflict) setNotice({ id: 'conflict', tone: 'warn', text: T.store.conflict, actions: [
+    { label: T.store.reload, run: () => location.reload() },
+    { label: T.store.overwrite, run: () => { dropNotice('conflict'); saver.overwrite(); } }] });
+  else dropNotice('conflict');
+  if (failed && !saving && !conflict) setNotice({ id: 'save-failed', tone: 'warn', text: T.store.saveFailed, action: { label: T.store.retry, run: persist } });
   else if (!failed) dropNotice('save-failed');
 }
 
+/** The saved copy does not open. It is left exactly as it is until the person opens something else or discards it. */
 function showLoadFailure(error) {
   const detail = [error.code, error.message, ...(error.missing || [])].filter(Boolean).join('\n');
-  const notice = label => ({ id: 'load-failed', tone: 'warn', text: T.store.loadFailed, dismiss: () => dropNotice('load-failed'),
-    action: { label, run: async () => { try { await navigator.clipboard.writeText(detail); setNotice(notice(T.store.copied)); } catch { /* no clipboard here: the button stays as it was */ } } } });
+  const notice = label => ({ id: 'load-failed', tone: 'warn', text: T.store.loadFailed, actions: [
+    { label, run: async () => { try { await navigator.clipboard.writeText(detail); setNotice(notice(T.store.copied)); } catch { /* no clipboard here: the button stays as it was */ } } },
+    { label: T.store.discard, run: () => { dropNotice('load-failed'); saver.release(); } }] });
   setNotice(notice(T.store.copyDetail));
+}
+
+/** A skill was opened while the saved copy was still being read: only the person can say which to keep. */
+function askWhichToKeep(saved) {
+  const namesOf = ws => ws.tree.children.map(n => n.name).join('、');
+  const keepSaved = () => { closeDialog(); showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
+  let chosen = false;
+  openDialog({ title: T.store.whichTitle, onClose: () => { if (!chosen) { chosen = true; keepSaved(); } }, content: [   // closing without a choice keeps the saved work
+    h('p', {}, T.store.whichBody(namesOf(saved.ws), namesOf(state.get().ws))),
+    h('div', { class: 'dialog-actions' },
+      h('button', { type: 'button', class: 'quiet', id: 'keep-saved', onclick: () => { chosen = true; keepSaved(); } }, T.store.keepSaved),
+      h('button', { type: 'button', class: 'solid', id: 'keep-opened', onclick: () => { chosen = true; closeDialog(); persist(); } }, T.store.keepOpened)),
+  ] });
 }
 
 // ---------- bringing in a skill ----------
@@ -168,7 +189,9 @@ function replaceWith(ws, source, notes) {
   showWorkspace(ws, source, { suggestions: [] });
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
-  persist();
+  if (!saver) { openedWhileLoading = true; return; }
+  if (saver.isHeld()) { dropNotice('load-failed'); saver.release(); }    // opening something else lets go of the unreadable copy
+  else persist();
 }
 
 function askReplace(then) {
@@ -213,8 +236,12 @@ async function take(getEntries) {
     const shown = document.querySelector('#dialog-root .dialog-error');
     if (shown) shown.textContent = message; else openSwitcher(message);
   };
-  let read;
-  try { read = readEntries(await getEntries()); } catch { return refuse(T.intake.unreadable); }
+  let got;
+  setNotice({ id: 'reading', text: T.switcher.reading });
+  try { got = await getEntries(); } catch { got = null; } finally { dropNotice('reading'); }
+  if (!got) return refuse(T.intake.unreadable);
+  if (!Array.isArray(got)) return refuse(got.message);                 // refused from names and sizes, before reading
+  const read = readEntries(got);
   if (!read.ok) return refuse(read.message);
   let ws;
   try { ws = read.kind === 'bundle' ? importBundle(read.text) : openWorkspace({ files: read.files }); }
@@ -248,10 +275,19 @@ try {
   state.set({ notices: [{ id: 'boot', tone: 'warn', text: T.loadingFailed }] });
   throw e;
 }
-const found = await connect();
-const touched = unsaved;                                           // the person opened something while we waited: that wins
-if (found.error) showLoadFailure(found.error);
-else if (found.session && !touched) showWorkspace(found.session.ws, found.session.source, { suggestions: found.session.suggestions, guideDone: found.session.guideDone });
+const found = await connect({ claude: window.claude, openBrowser: idbBackend });
+dbUnreachable = found.dbUnreachable;
+const waited = state.get();                                        // what the person did while the saved copy was read
 saver = createSaver(found, { read: session, onState: onSaveState });
-onSaveState({ kind: saver.kind(), saving: false, failed: false });
-if (touched) saver.request();
+if (found.error) {
+  showLoadFailure(found.error);
+} else if (found.session && openedWhileLoading) {
+  askWhichToKeep(found.session);
+} else if (found.session) {
+  showWorkspace(found.session.ws, found.session.source, {
+    suggestions: [...waited.suggestions, ...found.session.suggestions],
+    guideDone: found.session.guideDone || waited.guideDone,
+  });
+}
+onSaveState({ kind: saver.kind(), saving: false, failed: false, conflict: false, held: saver.isHeld() });
+if ((changedWhileLoading || openedWhileLoading) && !(found.session && openedWhileLoading)) saver.request();

@@ -55,9 +55,11 @@ test('one landing rewrites only the documents it touched', () => {
   const docs = toDocs(s, SAVED);
   const next = toDocs({ ...s, ws: landOneMore(s.ws) }, { savedAt: '2026-01-03T00:00:00Z' });
   const d = diffDocs(docs, next);
-  assert.deepEqual(d.del, []);
+  // the changed file is written under a new name and its old copy removed after meta
   assert.equal(d.set.filter(([id]) => id.startsWith('ws.f.')).length, 1);
-  assert.ok(d.set.some(([id]) => id === 'ws.meta') && d.set.some(([id]) => id === 'ws.h.h2') && d.set.some(([id]) => id === 'ws.cs.cs2'));
+  assert.deepEqual(d.del.filter(id => id.startsWith('ws.f.')).length, 1);
+  assert.ok(d.del.every(id => !next.has(id)));
+  assert.ok(d.set.some(([id]) => id === 'ws.meta') && d.set.some(([id]) => id.startsWith('ws.h.h2.')) && d.set.some(([id]) => id.startsWith('ws.cs.cs2.')));
   assert.deepEqual(diffDocs(docs, docs), { set: [], del: [] });
   assert.deepEqual(diffDocs(docs, new Map()).del.sort(), [...docs.keys()].sort());
 });
@@ -87,8 +89,9 @@ test('the store saves meta last, stops at the first refusal, and gives up waitin
   assert.deepEqual(await store.load(), docs);
   assert.equal(store.kind, 'db');
 
-  const refusing = fakeBackend({ failOn: 'ws.trash' });
-  await assert.rejects(() => createStore(refusing, 'db').save(diffDocs(new Map(), docs)), e => e.code === 'write_failed' && e.doc === 'ws.trash');
+  const trash = [...docs.keys()].find(k => k.startsWith('ws.trash.'));
+  const refusing = fakeBackend({ failOn: trash });
+  await assert.rejects(() => createStore(refusing, 'db').save(diffDocs(new Map(), docs)), e => e.code === 'write_failed' && e.doc === trash);
   assert.equal(refusing.docs.has('ws.meta'), false);
 
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -109,4 +112,43 @@ test('the database backend talks to the per-person collection only', async () =>
   await backend.set('ws.trash', { items: [] });
   await backend.del('ws.meta');
   assert.deepEqual([[...stored.keys()].sort(), [...new Set(calls)]], [['other.thing', 'ws.trash'], ['data/users/u_1']]);
+});
+
+/** Write the documents of `next` that differ, as a save does, but stop before ws.meta. */
+function stoppedBeforeMeta(prev, next) {
+  const out = new Map(prev);
+  for (const [id, data] of diffDocs(prev, next).set) if (id !== 'ws.meta') out.set(id, data);
+  return out;
+}
+
+test('a save that stops before meta leaves the previous workspace whole, for single and split files', () => {
+  const text = n => '# B\n\n' + `line ${n} `.repeat(n);
+  const at = files => ({ ws: openWorkspace({ files: new Map(files), today: 't' }), source: 'own', suggestions: [], guideDone: false });
+  const before = at([['b/SKILL.md', text(30000)], ['b/references/small.md', '# S\n\n- old\n']]);
+  const after = at([['b/SKILL.md', text(22000)], ['b/references/small.md', '# S\n\n- new\n']]);
+  const prev = toDocs(before, { savedAt: '1' });
+  assert.ok([...prev.keys()].filter(k => k.startsWith('ws.f.')).length >= 4, 'the big file is split');
+  const half = stoppedBeforeMeta(prev, toDocs(after, { savedAt: '2' }));
+  const back = fromDocs(half, { today: 't' });
+  assert.equal(back.ws.files.get('b/SKILL.md'), before.ws.files.get('b/SKILL.md'));
+  assert.equal(back.ws.files.get('b/references/small.md'), '# S\n\n- old\n');
+});
+
+test('no document is over 256 KiB in UTF-8, even for a file of Chinese text', () => {
+  const zh = '中文的规则写在这里。'.repeat(8900);                         // about 89,000 characters, 267 KB in UTF-8
+  const s = { ws: openWorkspace({ files: new Map([['z/SKILL.md', '# 中\n\n' + zh]]), today: 't' }), source: 'own', suggestions: [], guideDone: false };
+  const docs = toDocs(s, { savedAt: 't' });
+  for (const [id, d] of docs) assert.ok(new TextEncoder().encode(JSON.stringify(d)).length <= 200 * 1024, id);
+  assert.equal(fromDocs(docs, { today: 't' }).ws.files.get('z/SKILL.md'), s.ws.files.get('z/SKILL.md'));
+});
+
+test('a part never ends inside an emoji, so each document survives UTF-8', () => {
+  for (const pad of ['', 'x', 'xx']) {                              // move the cut points across the pairs
+    const text = '# E\n\n' + pad + 'a😀'.repeat(70000);
+    const s = { ws: openWorkspace({ files: new Map([['e/SKILL.md', text]]), today: 't' }), source: 'own', suggestions: [], guideDone: false };
+    const docs = toDocs(s, { savedAt: 't' });
+    for (const d of docs.values()) if (typeof d.json === 'string') assert.ok(!/[\ud800-\udbff]$/.test(d.json) && !/^[\udc00-\udfff]/.test(d.json), `a part is cut inside a pair (pad ${pad.length})`);
+    const viaUtf8 = new Map([...docs].map(([id, d]) => [id, JSON.parse(new TextDecoder().decode(new TextEncoder().encode(JSON.stringify(d))))]));
+    assert.equal(fromDocs(viaUtf8, { today: 't' }).ws.files.get('e/SKILL.md'), text, `pad ${pad.length}`);
+  }
 });

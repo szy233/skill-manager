@@ -37,13 +37,13 @@ export function renderBar(bar, ws, actions) {
 
 /**
  * Draw the notices: short lines under the bar that say something the person should know.
- * notices: [{ id, text, tone: 'plain' | 'warn', action?: { label, run }, dismiss?: fn }]
+ * notices: [{ id, text, tone: 'plain' | 'warn', action?: { label, run }, actions?: [{ label, run }], dismiss?: fn }]
  */
 export function renderNotices(root, notices) {
   fill(root, notices.map(n =>
     h('p', { class: `notice notice-${n.tone || 'plain'}`, dataset: { notice: n.id }, role: n.tone === 'warn' ? 'alert' : 'status' },
       h('span', { class: 'notice-text' }, n.text),
-      n.action ? h('button', { type: 'button', class: 'link', onclick: n.action.run }, n.action.label) : null,
+      [...(n.action ? [n.action] : []), ...(n.actions || [])].map(a => h('button', { type: 'button', class: 'link', onclick: a.run }, a.label)),
       n.dismiss ? h('button', { type: 'button', class: 'link', 'aria-label': T.dismiss, onclick: n.dismiss }, T.dismiss) : null)));
 }
 

@@ -1,3 +1,13 @@
+/* The two typefaces are served from the page's own files (Latin subsets, SIL Open Font License);
+   Chinese text falls through to the system fonts named in --ui and --text. */
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/schibsted-grotesk-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/schibsted-grotesk-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/schibsted-grotesk-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/schibsted-grotesk-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/newsreader-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; font-display: swap; src: url("fonts/newsreader-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/newsreader-latin-600-normal.woff2") format("woff2"); }
+
 /* Skill Manager.
    A desk with a text's structure on it: ink on cool paper, and one highlighter.
    The highlighter (--mark) is the only accent and means one thing: this is where you are.
@@ -214,6 +224,7 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
   .zones { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "talk"; grid-template-rows: minmax(420px, 62vh) auto; overflow: auto; }
   .zone-talk { border-right: 0; border-top: 1px solid var(--rule); }
   .bar-actions { margin-left: 0; }
+  .search-results { left: 0; right: auto; width: min(360px, calc(100vw - 32px)); }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

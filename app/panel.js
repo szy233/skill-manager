@@ -16,7 +16,7 @@ function textBlock(text) {
   if (window.marked && window.DOMPurify) {
     const html = window.marked.parse(text, { gfm: true, breaks: false, async: false });
     box.innerHTML = window.DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR: ['href', 'start'], ALLOWED_URI_REGEXP: /^https:\/\//i });
-    for (const a of box.querySelectorAll('a')) { if (!a.getAttribute('href')) a.replaceWith(...a.childNodes); else a.setAttribute('rel', 'noopener'); }
+    for (const a of box.querySelectorAll('a')) { if (!a.getAttribute('href')) a.replaceWith(...a.childNodes); else { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); } }
   } else {
     box.classList.add('unit-text-plain');
     box.textContent = text;

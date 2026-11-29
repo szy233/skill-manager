@@ -16,16 +16,33 @@ const extension = path => (basename(path).includes('.') ? basename(path).split('
 const decode = bytes => { try { return strict.decode(bytes); } catch { return null; } };
 const some = names => names.slice(0, 3).join('、') + (names.length > 3 ? ` 等 ${names.length} 个文件` : '');
 
+const cleanPath = path => String(path).replace(/\\/g, '/').replace(/^(\.\/|\/)+/, '');
+/** Folders and files that are never part of a skill: system litter, version control, dependencies. */
+export function isJunk(path) {
+  const segments = cleanPath(path).split('/');
+  const name = segments[segments.length - 1];
+  return !name || name === '.DS_Store' || name.startsWith('._') || segments.some(s => JUNK_SEGMENTS.has(s));
+}
+export const isJunkFolder = name => JUNK_SEGMENTS.has(name);
+
 function clean(entries) {
-  const out = [];
-  for (const entry of entries) {
-    const path = String(entry.path).replace(/\\/g, '/').replace(/^(\.\/|\/)+/, '');
-    const segments = path.split('/');
-    const name = segments[segments.length - 1];
-    if (!name || name === '.DS_Store' || name.startsWith('._') || segments.some(s => JUNK_SEGMENTS.has(s))) continue;
-    out.push({ path, bytes: entry.bytes });
-  }
-  return out;
+  return entries.filter(e => !isJunk(e.path)).map(e => ({ path: cleanPath(e.path), bytes: e.bytes }));
+}
+
+/**
+ * Decide from names and declared sizes alone which entries of a listing [{ path, size }] are worth
+ * reading: a lone file (it may be an archive or a bundle), or whatever sits in a folder holding a
+ * SKILL.md. Returns { read: Set<path> } or the same too_big refusal readEntries gives.
+ */
+export function planReading(listing) {
+  const live = listing.filter(e => !isJunk(e.path));
+  if (live.length <= 1) return { read: new Set(live.map(e => e.path)) };
+  const dirs = live.filter(e => basename(cleanPath(e.path)) === 'SKILL.md').map(e => dirname(cleanPath(e.path)));
+  const inSkill = path => dirs.includes('') || dirs.some(d => cleanPath(path).startsWith(d + '/'));
+  const chosen = live.filter(e => inSkill(e.path));
+  const total = chosen.reduce((n, e) => n + (Number(e.size) || 0), 0);
+  if (total > MAX_TOTAL) return { ok: false, code: 'too_big', message: T.intake.tooBig((total / 1024 / 1024).toFixed(1)) };
+  return { read: new Set(chosen.map(e => e.path)) };
 }
 
 /** Directory prefix shared by every path in the list ('' when there is none). */

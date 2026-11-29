@@ -57,10 +57,6 @@ def new_context(browser, width=1280, height=800, scheme="light", example=None):
                     kind = "text/javascript"
                 return route.fulfill(path=str(target), content_type=kind)
             return route.fulfill(status=404, body="not found")
-        if url.startswith("https://fonts.googleapis.com/"):
-            return route.fulfill(status=200, content_type="text/css", body="")
-        if url.startswith("https://fonts.gstatic.com/"):
-            return route.abort()
         failures.append(f"request to the outside: {url}")
         return route.abort()
 
@@ -217,18 +213,20 @@ def test_hostile_text(browser):
     context = new_context(browser, example="hostile.json")
     page = open_page(context)
     page.wait_for_selector("#map g.node.center:not(.leaving)")
+    links = []                                                        # every link any drawer showed
     for target in page.locator("#map g.node.child:not(.leaving)").evaluate_all("els => els.map(e => e.dataset.id)"):
         press(page, target)
         page.wait_for_timeout(700)
         for unit in page.locator('#map g.node.child:not(.leaving)[data-kind="rule"]').evaluate_all("els => els.map(e => e.dataset.id)"):
             press(page, unit)
             page.wait_for_selector("#drawer:not([hidden])")
+            links += page.locator("#drawer .unit-text a").evaluate_all("els => els.map(e => [e.getAttribute('href'), e.target, e.rel])")
         page.locator("#map-up").click()
         page.wait_for_timeout(700)
     check("nothing in a skill's text runs", page.evaluate("window.__pwned") is None, str(page.evaluate("window.__pwned")))
     check("no script or frame reaches the page", page.locator("#drawer script, #drawer iframe, #map script").count() == 0)
-    hrefs = page.locator("#drawer a").evaluate_all("els => els.map(e => e.getAttribute('href'))")
-    check("no javascript: link survives", all((h or "").startswith("https://") for h in hrefs), str(hrefs))
+    check("the good link is shown and no javascript: link survives", links and all((h or "").startswith("https://") for h, _, _ in links), str(links))
+    check("a link in a unit opens elsewhere and keeps the page", links and all(t == "_blank" and "noopener" in r for _, t, r in links), str(links))
     check("a 400-character heading does not widen the page", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
     drawer_scroll = page.evaluate("(() => { const d = document.getElementById('drawer'); return d.scrollWidth <= d.clientWidth + 1; })()")
     check("nor the drawer", drawer_scroll)
@@ -411,8 +409,12 @@ def test_storage_fallbacks(browser):
     page.wait_for_selector("#map g.node.center:not(.leaving)")
     give(page, "second.skill")
     page.wait_for_selector('#bar [data-skill="gamma"]')
-    page.wait_for_function("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db') || '{}')).some(k => k.endsWith('/ws.meta'))")
-    page.evaluate("""() => { const all = JSON.parse(localStorage.getItem('mock-claude-db')); const k = Object.keys(all).find(k => k.includes('/ws.f.')); delete all[k]; localStorage.setItem('mock-claude-db', JSON.stringify(all)); }""")
+    page.wait_for_selector('html[data-save="idle"]')
+    damage(page, "ws.f.", browser_too=False)
+    page.reload()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("the browser's copy covers for a damaged database copy", names(page) == ["gamma"] and page.locator('#notices [data-notice="load-failed"]').count() == 0)
+    damage(page, "ws.f.")
     page.reload()
     page.wait_for_selector('#notices [data-notice="load-failed"]')
     check("a damaged save opens the example and says so", names(page) == ["reading-notes"] and "读不出来" in page.locator('#notices [data-notice="load-failed"]').inner_text())
@@ -489,8 +491,123 @@ def test_guide_and_suggestions(browser):
     context.close()
 
 
+DAMAGE_DB = """(prefix) => { const all = JSON.parse(localStorage.getItem('mock-claude-db')); const k = Object.keys(all).find(k => k.includes('/' + prefix)); delete all[k]; localStorage.setItem('mock-claude-db', JSON.stringify(all)); }"""
+DAMAGE_BROWSER = """(prefix) => new Promise((resolve, reject) => {
+  const req = indexedDB.open('skill-manager:u_test', 1);
+  req.onsuccess = () => { const tx = req.result.transaction('docs', 'readwrite'); const store = tx.objectStore('docs');
+    const keys = store.getAllKeys(); keys.onsuccess = () => keys.result.filter(k => k.startsWith(prefix)).forEach(k => store.delete(k));
+    tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+  req.onerror = () => reject(req.error); })"""
+
+
+def damage(page, prefix, browser_too=True):
+    """Remove a saved document from the database copy and, unless told otherwise, from the browser copy."""
+    page.evaluate(DAMAGE_DB, prefix)
+    if browser_too:
+        page.evaluate(DAMAGE_BROWSER, prefix)
+
+
+def db_meta(page):
+    return page.evaluate("(JSON.parse(localStorage.getItem('mock-claude-db') || '{}'))['data/users/u_test/ws.meta'] || null")
+
+
+def revisit(page, flag=""):
+    page.goto(ORIGIN + "/" + (("#" + flag) if flag else ""))
+    page.reload()
+
+
+def test_saved_work_is_safe(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+
+    # a small action while the saved copy is still loading does not throw it away
+    revisit(page, "slowread")
+    page.wait_for_selector("#talk .guide")
+    check("while loading, the example is on screen", names(page) == ["reading-notes"])
+    page.locator("#guide-done").click()
+    page.wait_for_selector('#bar [data-skill="beta"]', timeout=8000)
+    page.wait_for_selector('html[data-save="idle"]')
+    meta = db_meta(page)
+    check("closing the guide while loading keeps the saved skill", names(page) == ["alpha", "beta"] and meta and meta["source"] == "own", str(meta and meta["source"]))
+    check("and the guide stays closed", page.locator("#talk .guide").count() == 0 and meta["guideDone"] is True)
+
+    # opening something while the saved copy loads: the page asks which to keep
+    revisit(page, "slowread")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector("#keep-saved", timeout=8000)
+    check("opening a skill while loading asks which to keep, naming both", all(n in page.locator("#dialog-root .dialog").inner_text() for n in ("alpha", "gamma")))
+    check("and saves nothing until answered", db_meta(page)["source"] == "own" and "alpha" in str(db_meta(page)))
+    page.locator("#keep-saved").click()
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    check("keeping the saved copy brings it back", names(page) == ["alpha", "beta"])
+
+    # a saved copy that does not open is left alone
+    damage(page, "ws.r.")
+    revisit(page)
+    page.wait_for_selector('#notices [data-notice="load-failed"]')
+    before = page.evaluate("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db'))).sort().join()")
+    page.locator("#suggestion-box").fill("written after the failure")
+    page.locator("#send-suggestion").click()
+    page.wait_for_timeout(300)
+    after = page.evaluate("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db'))).sort().join()")
+    check("after a failed load nothing is written over the saved copy", before == after)
+    note = page.locator('#notices [data-notice="load-failed"]').inner_text()
+    check("and the notice says the copy is untouched and how to let go of it", "没有改动" in note and page.locator('#notices [data-notice="load-failed"] button', has_text="丢弃").count() == 1, note)
+    page.locator('#notices [data-notice="load-failed"] button', has_text="丢弃").click()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("discarding it saves what is on screen", db_meta(page)["source"] == "example" and "written after the failure" in page.inner_text("#talk"))
+
+    # two tabs on one account
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    other = open_page(context)
+    other.wait_for_selector('#bar [data-skill="beta"]')
+    other.wait_for_selector('html[data-save="idle"]')
+    give(page, "second.skill")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    other.locator("#suggestion-box").fill("from the other tab")
+    other.locator("#send-suggestion").click()
+    other.wait_for_selector('#notices [data-notice="conflict"]')
+    check("a second tab that would overwrite the first stops and says so", "另一个标签页" in other.locator('#notices [data-notice="conflict"]').inner_text())
+    check("and the first tab's save stands", "gamma" in str(db_meta(page)))
+    other.reload()
+    other.wait_for_selector('#bar [data-skill="gamma"]')
+    check("reloading the second tab shows what the first saved", names(other) == ["gamma"])
+    context.close()
+
+
+def test_narrow_search(browser):
+    context = new_context(browser, width=390, height=800)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.locator("#map-search").fill("note")
+    page.wait_for_selector("#search-results .search-hit")
+    box = page.locator("#search-results").bounding_box()
+    check("at 390 the search results fit on screen", box["x"] >= 0 and box["x"] + box["width"] <= 390, str(box))
+    context.close()
+
+
+def test_fonts_are_local(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    found = page.evaluate("""Promise.all(['16px "Schibsted Grotesk"', '600 16px "Schibsted Grotesk"', '16px Newsreader', 'italic 16px Newsreader']
+      .map(f => document.fonts.load(f, '中文 Abc'))).then(r => r.map(x => x.length))""")
+    check("the two typefaces load from the page's own files", all(n > 0 for n in found), str(found))
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

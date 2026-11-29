@@ -2,8 +2,10 @@
 //
 // Every piece — a file, the registry entries of one file, a change set, a history entry — is one
 // item. An item that fits is one document holding the value itself; a larger one is cut into parts
-// that hold slices of its JSON. `ws.meta` lists every item and is always written last, so a save
-// that stops halfway leaves the previous list in place.
+// that hold slices of its JSON. A document's name carries a short hash of its content, so a changed
+// item is written under a new name and never over the old one. `ws.meta` lists every item and is
+// written after them, and old documents are removed only after it: a save that stops anywhere leaves
+// the previous workspace whole.
 
 import { exportBundle, importBundle, BUNDLE_FORMAT } from '../core/bundle.js';
 import { sha1Hex } from '../core/sha1.js';
@@ -12,8 +14,9 @@ export class StoreError extends Error {
   constructor(code, message, extra = {}) { super(message); this.name = 'StoreError'; this.code = code; Object.assign(this, extra); }
 }
 
-const WHOLE_LIMIT = 90000;      // a value whose JSON is longer than this is cut into parts
-const SLICE = 45000;            // characters of JSON per part; escaping can at most double it
+const WHOLE_BYTES = 180000;     // a value whose JSON is longer than this in UTF-8 is cut into parts
+const SLICE = 45000;            // UTF-16 units of JSON per part: at most 135 KB in UTF-8, 90 KB if every character is escaped
+                                // (the database takes 256 KiB per document)
 const LOAD_TIMEOUT_MS = 10000;
 const SAFE_ID = /^[a-z0-9_-]+$/;
 
@@ -21,13 +24,29 @@ const key = text => sha1Hex(text).slice(0, 12);
 const safe = id => (SAFE_ID.test(id) ? id : 'x' + key(String(id)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Store one item under `id`, whole or in parts; returns its entry for the meta list. */
-function put(docs, id, value) {
+const utf8Length = text => new TextEncoder().encode(text).length;
+
+/** Slices of at most SLICE units that never separate the two halves of a surrogate pair. */
+function slices(text) {
+  const out = [];
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(at + SLICE, text.length);
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    out.push(text.slice(at, end));
+    at = end;
+  }
+  return out;
+}
+
+/** Store one item under `base` plus a hash of its content, whole or in parts; returns its entry for the meta list. */
+function put(docs, base, value) {
   const json = JSON.stringify(value);
-  if (json.length <= WHOLE_LIMIT) { docs.set(id, value); return { id, parts: 0 }; }
-  const parts = Math.ceil(json.length / SLICE);
-  for (let k = 0; k < parts; k++) docs.set(`${id}.${k + 1}`, { part: k + 1, of: parts, json: json.slice(k * SLICE, (k + 1) * SLICE) });
-  return { id, parts };
+  const id = `${base}.${sha1Hex(json).slice(0, 8)}`;
+  if (utf8Length(json) <= WHOLE_BYTES) { docs.set(id, value); return { id, parts: 0 }; }
+  const pieces = slices(json);
+  pieces.forEach((piece, k) => docs.set(`${id}.${k + 1}`, { part: k + 1, of: pieces.length, json: piece }));
+  return { id, parts: pieces.length };
 }
 
 /** Read one item back, noting in `missing` any document that is not there. */
@@ -104,36 +123,49 @@ export function diffDocs(prev, next) {
   return { set, del: [...prev.keys()].filter(id => !next.has(id)) };
 }
 
+/** Settle with `promise`, or reject StoreError('timeout') after `ms`. */
+export function within(promise, ms, what) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new StoreError('timeout', `${what} did not answer in time`)), ms);
+    Promise.resolve(promise).then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
+  });
+}
+
 /**
- * A store over a backend { list(): Promise<[id, data][]>, set(id, data), del(id) }.
- * With no backend it keeps nothing: the page works for this visit only.
+ * A store over a backend { list(): Promise<[id, data][]>, get?(id), set(id, data), del(id) }.
+ * Every call gives up after `timeoutMs`. With no backend it keeps nothing: the page works for this visit only.
  */
-export function createStore(backend, kind = 'db') {
-  if (!backend) return { kind: 'memory', load: async () => new Map(), save: async () => {} };
-  return {
+export function createStore(backend, kind = 'db', { timeoutMs = LOAD_TIMEOUT_MS } = {}) {
+  if (!backend) return { kind: 'memory', load: async () => new Map(), save: async () => {}, peek: async () => null };
+  const store = {
     kind,
-    /** Every document of the saved workspace. Rejects StoreError('timeout') after ten seconds. */
+    /** Every document of the saved workspace. Rejects StoreError('timeout') when the backend does not answer. */
     load() {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new StoreError('timeout', 'the saved workspace did not answer in time')), LOAD_TIMEOUT_MS);
-        backend.list().then(
-          pairs => { clearTimeout(timer); resolve(new Map(pairs.filter(([id]) => id.startsWith('ws.')))); },
-          e => { clearTimeout(timer); reject(new StoreError('read_failed', `the saved workspace could not be read: ${e && e.message}`, { cause: e })); });
-      });
+      return within(backend.list(), timeoutMs, 'the saved workspace').then(
+        pairs => new Map(pairs.filter(([id]) => id.startsWith('ws.'))),
+        e => { throw e instanceof StoreError ? e : new StoreError('read_failed', `the saved workspace could not be read: ${e && e.message}`, { cause: e }); });
     },
-    /** One document at a time, `ws.meta` last, deletions after it. Stops at the first refusal. */
+    /** When the workspace saved here now was saved (its ws.meta savedAt), or null when there is none. */
+    async peek() {
+      try {
+        const meta = backend.get ? await within(backend.get('ws.meta'), timeoutMs, 'the saved workspace') : (await store.load()).get('ws.meta');
+        return (meta && meta.savedAt) || null;
+      } catch (e) { throw e instanceof StoreError ? e : new StoreError('read_failed', `the saved workspace could not be read: ${e && e.message}`, { cause: e }); }
+    },
+    /** One document at a time, `ws.meta` last, deletions after it. Stops at the first refusal or silence. */
     async save({ set, del }) {
       const ordered = [...set.filter(([id]) => id !== 'ws.meta'), ...set.filter(([id]) => id === 'ws.meta')];
       for (const [id, data] of ordered) {
-        try { await backend.set(id, data); }
+        try { await within(backend.set(id, data), timeoutMs, `saving ${id}`); }
         catch (e) { throw new StoreError('write_failed', `could not save ${id}`, { doc: id, cause: e }); }
       }
       for (const id of del) {
-        try { await backend.del(id); }
+        try { await within(backend.del(id), timeoutMs, `removing ${id}`); }
         catch (e) { throw new StoreError('write_failed', `could not remove ${id}`, { doc: id, cause: e }); }
       }
     },
   };
+  return store;
 }
 
 /** The artifact database, in the viewer's own private collection. */
@@ -141,6 +173,7 @@ export function dbBackend(db, userId) {
   const mine = () => db.collection('data/users/' + userId);
   return {
     list: async () => (await mine().get()).docs.filter(d => d.exists && d.id.startsWith('ws.')).map(d => [d.id, d.data()]),
+    get: async id => { const snap = await mine().doc(id).get(); return snap.exists ? snap.data() : undefined; },
     set: (id, data) => mine().doc(id).set(data),
     del: id => mine().doc(id).delete(),
   };
