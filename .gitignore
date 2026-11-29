@@ -3,3 +3,4 @@ node_modules/
 .DS_Store
 test/page/fixtures/
 __pycache__/
+dist/

@@ -22,7 +22,18 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const LIB = existsSync(join(HERE, 'lib', 'core', 'index.js')) ? join(HERE, 'lib') : resolve(HERE, '../..');
 const load = rel => import(pathToFileURL(join(LIB, rel)).href);
 
-const USAGE = 'usage: node sm.mjs show|rules|list|read|search|check|answer <handoff.json> … (see the top of sm.mjs)';
+const USAGE = 'usage: node sm.mjs show|rules|list|read|search|check|answer <handoff.json> … (node sm.mjs help lists them)';
+const HELP = `sm — look up a skill and check a reply, for a suggestion handed off from the Skill Manager page.
+
+  node sm.mjs show   <handoff.json>                  the suggestion, the conversation so far, sizes and caps
+  node sm.mjs rules  <handoff.json>                  the reply format and the rules
+  node sm.mjs list   <handoff.json> [--skill name]   every unit with its id
+  node sm.mjs read   <handoff.json> <id>...          the full text of units or sections
+  node sm.mjs search <handoff.json> <words>          units that contain the words
+  node sm.mjs check  <handoff.json> <reply.json>     what the page's checks will find in your reply
+  node sm.mjs answer <handoff.json> <reply.json> [-o file]   check, then write the file to hand back
+
+Exit: 0 done · 1 the reply (or a lookup) has problems · 2 usage, or a file that cannot be read.`;
 const MAX_OPS = 60, MAX_OP_TEXT = 60000;
 
 class Stop extends Error {
@@ -216,6 +227,7 @@ const COMMANDS = { show, rules, list, read, search, check, answer };
 
 try {
   const [command, ...args] = process.argv.slice(2);
+  if (['help', '--help', '-h'].includes(command)) { out(HELP); process.exit(0); }
   if (!command || !Object.hasOwn(COMMANDS, command)) throw usage(command ? `unknown command ${JSON.stringify(command)}. ${USAGE}` : USAGE);
   await COMMANDS[command](args);
 } catch (e) {

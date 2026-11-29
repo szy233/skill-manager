@@ -10,7 +10,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "example": "node tools/make-example.mjs",
-    "test:page": "python3 test/page/smoke.py"
+    "test:page": "python3 test/page/smoke.py",
+    "skill": "node tools/build-skill.mjs"
   },
   "devDependencies": {
     "@fontsource/newsreader": "^5.3.0",

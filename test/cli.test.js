@@ -164,3 +164,49 @@ test('a handoff whose config holds a hanging pattern is refused in under a secon
   assert.ok(performance.now() - started < 1000);
   assert.match(r.err, /config/);
 });
+
+// ---- the packaged skill ----
+test('the built skill runs from an empty folder, and holds nothing but the skill', async () => {
+  const JSZip = (await import('jszip')).default;
+  const built = spawnSync(process.execPath, [join(ROOT, 'tools/build-skill.mjs')], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stderr);
+  const zipPath = join(ROOT, 'dist/skill-manager.zip');
+  const zip = await JSZip.loadAsync(readFileSync(zipPath));
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir).sort();
+  assert.ok(names.includes('skill-manager/SKILL.md') && names.includes('skill-manager/scripts/sm.mjs') && names.includes('skill-manager/scripts/lib/core/index.js') && names.includes('skill-manager/scripts/lib/app/prompt.js'));
+  assert.ok(names.every(n => n.startsWith('skill-manager/')), 'one root folder');
+  assert.deepEqual(names.filter(n => /(^|\/)(test|examples|node_modules|fonts)\//.test(n) || /\.(json|css|html|woff2)$/.test(n) || /\/core\/node\//.test(n)), []);
+  assert.ok(names.length < 40, `${names.length} files`);
+  assert.deepEqual(readFileSync(join(ROOT, 'app/skill-manager.zip')), readFileSync(zipPath), 'the page offers the same file');
+  // unzip into an empty folder, far from the repository, and work a handoff through
+  const home = mkdtempSync(join(tmpdir(), 'sm-skill-'));
+  const { mkdirSync } = await import('node:fs');
+  for (const n of names) { const p = join(home, n); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, await zip.files[n].async('nodebuffer')); }
+  const cli = join(home, 'skill-manager/scripts/sm.mjs');
+  const { dir, file } = setup();
+  assert.equal(run(cli, ['show', file], dir).code, 0);
+  assert.match(run(cli, ['rules', file], dir).out, /Edits are ops on single units/);
+  assert.equal(run(cli, ['check', file, reply(dir, 'reply.json', MERGE_5_6)], dir).code, 0);
+  const a = run(cli, ['answer', file, join(dir, 'reply.json')], dir);
+  assert.equal(a.code, 0, a.out + a.err);
+  assert.equal(takeAnswer(readFileSync(join(dir, 'reading-notes-1.answer.json'), 'utf8')).handoffId, 'h0a1b2c3d');
+  // the skill's front matter is what a skill needs, and its name is the folder's
+  const md = await zip.files['skill-manager/SKILL.md'].async('string');
+  const front = /^---\nname: (.+)\ndescription: (.+)\n---\n/.exec(md);
+  assert.ok(front, 'front matter');
+  assert.equal(front[1], 'skill-manager');
+  assert.ok(front[2].startsWith('Use when') && front[2].length <= 900);
+  // two builds of the same tree are the same bytes
+  spawnSync(process.execPath, [join(ROOT, 'tools/build-skill.mjs')], { cwd: ROOT });
+  assert.deepEqual(readFileSync(zipPath), readFileSync(join(ROOT, 'app/skill-manager.zip')));
+});
+
+test('help lists every command and exits 0', () => {
+  const { dir } = setup();
+  for (const flag of ['help', '--help', '-h']) {
+    const r = run(CLI, [flag], dir);
+    assert.equal(r.code, 0, flag);
+    for (const c of ['show', 'rules', 'list', 'read', 'search', 'check', 'answer']) assert.match(r.out, new RegExp(`sm\\.mjs ${c}\\b`), c);
+    assert.match(r.out, /Exit: 0/);
+  }
+});
