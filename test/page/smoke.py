@@ -428,7 +428,7 @@ def test_guide_and_suggestions(browser):
     steps = page.locator("#talk .guide li")
     check("a first visit shows three steps", steps.count() == 3, str(steps.count()))
     check("the first step is the live one", "now" in (steps.nth(0).get_attribute("class") or "") and "说一句" in steps.nth(0).inner_text())
-    check("the other two say when they arrive", all("下一版开放" in steps.nth(i).inner_text() for i in (1, 2)))
+    check("the other two wait their turn", all("next" in (steps.nth(i).get_attribute("class") or "") for i in (1, 2)) and "下一版" not in page.locator("#talk .guide").inner_text())
     check("an empty list invites a first suggestion", "还没有建议" in page.locator("#talk .suggestions").inner_text())
     send = page.locator("#send-suggestion")
     check("nothing to send yet", send.is_disabled())
@@ -444,24 +444,27 @@ def test_guide_and_suggestions(browser):
     check("clicking one fills the box", box == "把第 5 步和第 6 步合成一步", box)
     check("and clears the complaint", page.locator("#talk .composer-error").inner_text() == "" and send.is_enabled())
     send.click()
-    page.wait_for_selector("#talk .suggestion")
-    first = page.locator("#talk .suggestion").first.inner_text()
-    check("sending lists it with an honest note", "把第 5 步和第 6 步合成一步" in first and "已记下" in first and "下一版开放" in first, first)
+    page.wait_for_selector("#thread")
+    check("sending opens the suggestion as a thread", "把第 5 步和第 6 步合成一步" in page.locator("#thread .turn-user").first.inner_text())
     check("the box is cleared", page.locator("#suggestion-box").input_value() == "")
-    check("the guide closes after the first suggestion", page.locator("#talk .guide").count() == 0)
+    check("nothing claims an analysis that has not run", "已记下" not in page.inner_text("#talk") and page.locator("#thread .turn-claude").count() == 0)
+    page.locator("#thread-back").click()
+    first = page.locator("#talk .suggestion").first.inner_text()
+    check("back in the list it reads as not analysed yet", "把第 5 步和第 6 步合成一步" in first and "未分析" in first, first)
+    check("the guide stays until something has landed", page.locator("#talk .guide").count() == 1)
 
     page.locator("#suggestion-box").fill("<img src=x onerror=alert(1)> 第二条")
     page.keyboard.press("Control+Enter")
+    page.wait_for_selector("#thread")
+    page.locator("#thread-back").click()
     page.wait_for_function("document.querySelectorAll('#talk .suggestion').length === 2")
     texts = page.locator("#talk .suggestion .suggestion-text").all_inner_texts()
     check("the newest is on top, shown as typed", texts[0] == "<img src=x onerror=alert(1)> 第二条" and page.locator("#talk .suggestion img").count() == 0, str(texts))
-    check("the note sits under the newest only", page.locator("#talk .suggestion-note").count() == 1)
 
     page.wait_for_selector('html[data-save="idle"]')
     page.reload()
     page.wait_for_selector("#talk .suggestion")
     check("after a reload the suggestions are still listed", page.locator("#talk .suggestion").count() == 2)
-    check("and the guide stays closed", page.locator("#talk .guide").count() == 0)
 
     page.locator("#open-help").click()
     page.wait_for_selector("#dialog-root .guide")
@@ -606,8 +609,124 @@ def test_fonts_are_local(browser):
     context.close()
 
 
+import json
+
+
+def replies(*names_or_steps):
+    """Init script that scripts what the page's Claude will answer, in order. A name picks a reply from
+    test/helpers/replies.js; a dict is a step as mock-claude.js reads it."""
+    table = json.loads((FIX / "replies.json").read_text(encoding="utf-8"))
+    steps = [{"text": table[x]} if isinstance(x, str) else ({**x, "text": table[x["text"]]} if isinstance(x.get("text"), str) and x["text"] in table else x) for x in names_or_steps]
+    return "window.__replies = " + json.dumps(steps, ensure_ascii=False) + ";"
+
+
+def start_thread(page, text=None, ready=0):
+    """Write a suggestion (or take a ready one) and land in its thread."""
+    page.wait_for_selector("#talk .composer")
+    if text is None:
+        page.locator("#talk .guide .ready").nth(ready).click()
+    else:
+        page.locator("#suggestion-box").fill(text)
+    page.locator("#send-suggestion").click()
+    page.wait_for_selector("#thread")
+
+
+def scripted(browser, *steps, flag="", **kw):
+    context = new_context(browser, **kw)
+    context.add_init_script(replies(*steps))
+    page = open_page(context, flag)
+    page.wait_for_selector('html[data-save="idle"]')
+    return context, page
+
+
+def test_conversation(browser):
+    context, page = scripted(browser, "MERGE_5_6")
+    start_thread(page)
+    check("before the first analysis the page says whose usage it is", "用量" in page.locator("#thread .talk-consent").inner_text())
+    page.locator("#tier").select_option("complex")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#thread .turn-claude")
+    check("Claude's words appear in the thread", "合成了一步" in page.locator("#thread .turn-claude").inner_text())
+    check("one call, at the tier chosen, uncached", page.evaluate("[window.__sampleCalls, window.__sampleOpts[0].modelTier, window.__sampleOpts[0].cache]") == [1, "complex", False])
+    check("the whole skill went with it", "[reading-notes.skill/steps#5]" in page.evaluate("window.__sampleInputs[0][0].content"))
+    page.locator("#thread-back").click()
+    check("the list says there is a change list", "有改动清单" in page.locator("#talk .suggestion").first.inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("a reload keeps the state", "有改动清单" in page.locator("#talk .suggestion").first.inner_text())
+    page.locator("#talk .suggestion .suggestion-open").first.click()
+    page.wait_for_selector("#thread .turn-claude")
+    check("and the conversation", page.locator("#thread .turn").count() == 2)
+    context.close()
+
+    # a question comes back; the answer goes out with the next turn
+    context, page = scripted(browser, "ASK_HOW_MANY", "LIMIT_150")
+    start_thread(page, ready=1)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#thread .turn-asks li")
+    check("a question only the owner can answer is shown as one", "25 词" in page.locator("#thread .turn-asks").inner_text())
+    page.locator("#thread-back").click()
+    check("the list says it waits for an answer", "等你回答" in page.locator("#talk .suggestion").first.inner_text())
+    page.locator("#talk .suggestion .suggestion-open").first.click()
+    check("an empty follow-up cannot be sent", page.locator("#send-followup").is_disabled())
+    page.locator("#followup").fill("不用，只改这一条")
+    page.locator("#send-followup").click()
+    page.wait_for_function("document.querySelectorAll('#thread .turn-claude').length === 2")
+    sent = page.evaluate("window.__sampleInputs[1].map(m => m.role + ':' + m.content.slice(0, 40))")
+    check("the answer and the question travel with the second call", len(sent) == 3 and sent[1].startswith("assistant:") and "不用，只改这一条" in page.evaluate("window.__sampleInputs[1][2].content"), str(sent))
+    check("the follow-up box is cleared", page.locator("#followup").input_value() == "")
+    context.close()
+
+    # a view that cannot call Claude
+    context, page = scripted(browser, "MERGE_5_6", flag="nosample")
+    start_thread(page)
+    check("without Claude the thread says why and offers no analysis", "不能调用 Claude" in page.locator("#thread").inner_text() and page.locator("#analyse").count() == 0 and page.locator("#send-followup").count() == 0)
+    context.close()
+
+    # consent declined, then a reply that never ends, then two fast clicks
+    context, page = scripted(browser, {"error": {"code": "not_granted", "message": "no"}}, {"hang": True}, {"delayMs": 300, "text": "MERGE_5_6"})
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#thread .turn-error")
+    check("a declined consent says how to allow, and the question stays", "允许" in page.locator("#thread .turn-error").inner_text() and page.locator("#thread .turn-user").count() == 1)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    check("while Claude works the page says so and nothing else can be sent", "正在分析" in page.locator("#thread .talk-progress").inner_text() and page.locator("#analyse").count() == 0)
+    page.locator("#stop").click()
+    page.wait_for_function("document.querySelectorAll('#thread .turn-error').length === 2")
+    check("stop gives the controls back", "已停止" in page.locator("#thread .turn-error").last.inner_text() and page.locator("#analyse").is_enabled())
+    before = page.evaluate("window.__sampleCalls")
+    page.locator("#analyse").dblclick()
+    page.wait_for_selector("#thread .turn-claude")
+    check("two fast clicks are one call", page.evaluate("window.__sampleCalls") == before + 1)
+    context.close()
+
+    # the skill is replaced while a reply is on its way
+    context, page = scripted(browser, {"delayMs": 1200, "text": "MERGE_5_6"})
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_timeout(1600)
+    page.wait_for_selector('html[data-save="idle"]')
+    meta = db_meta(page)
+    check("a reply for a skill that is gone is not applied", names(page) == ["gamma"] and page.locator("#talk .suggestion").count() == 0 and meta["changeSets"] == [] and meta.get("threads") == [], str(meta.get("threads")))
+    context.close()
+
+    # what Claude says is text
+    context, page = scripted(browser, "HOSTILE")
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#thread .turn-claude")
+    check("markup in Claude's words runs nothing", page.evaluate("window.__pwned") is None and page.locator("#talk img, #talk script, #talk b").count() == 0)
+    check("and is shown as typed", "<img src=x" in page.locator("#thread .turn-claude").inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

@@ -39,3 +39,7 @@ await zip('second.skill', [['gamma/SKILL.md', '---\nname: gamma\ndescription: An
 await mkdir(new URL('folder/delta/references/', out), { recursive: true });
 await writeFile(new URL('folder/delta/SKILL.md', out), '---\nname: delta\ndescription: From a folder.\n---\n# Delta\n\n- See `references/d.md`.\n');
 await writeFile(new URL('folder/delta/references/d.md', out), '# D\n\n- Detail.\n');
+
+// Scripted replies for the conversation checks, shared with the Node tests.
+const replies = await import('../helpers/replies.js');
+await writeFile(new URL('replies.json', out), JSON.stringify(Object.fromEntries(Object.entries(replies).filter(([, v]) => typeof v === 'object'))));

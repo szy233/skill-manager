@@ -7,6 +7,9 @@ import { readEntries } from './intake.js';
 import { entriesFromFiles, entriesFromDrop } from './files.js';
 import { connect, createSaver, idbBackend } from './persist.js';
 import { createComposer, addSuggestion } from './composer.js';
+import { createTalk } from './talk.js';
+import { runTurn } from './analysis.js';
+import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf } from './threads.js';
 import { guide, helpContent } from './guide.js';
 import { createMap } from './map.js';
 import { renderPanel } from './panel.js';
@@ -15,7 +18,11 @@ import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 
 const el = id => document.getElementById(id);
-const state = createState({ ws: null, source: 'example', suggestions: [], guideDone: false, notices: [], skillId: null, focusId: null, openId: null });
+const state = createState({
+  ws: null, source: 'example', suggestions: [], threads: [], guideDone: false,          // the session: what is saved
+  notices: [], skillId: null, focusId: null, openId: null,                              // what is on screen
+  threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
+});
 
 // ---------- actions ----------
 /** Show a node wherever it is: switch to its skill, focus the bubble that holds it, open its card. */
@@ -73,33 +80,103 @@ searchBox.addEventListener('keydown', e => { if (e.key === 'Escape') { searchBox
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.get().openId && document.activeElement !== searchBox) actions.close(); });
 new ResizeObserver(() => map.resize()).observe(el('map-wrap'));
 
-// ---------- the talk zone: the guide on a first visit, then the suggestion box ----------
+// ---------- the talk zone: the guide, the suggestion box and list, or one suggestion's thread ----------
 const guideSlot = h('div', { class: 'guide-slot' });
 const composerRoot = h('div', { class: 'composer-root' });
-fill(el('talk'), guideSlot, composerRoot);
-let notedId = null;
+const threadRoot = h('section', { class: 'thread', id: 'thread', hidden: true, 'aria-label': T.talk.followup });
+fill(el('talk'), guideSlot, composerRoot, threadRoot);
+
+const threadOf = (s, id) => s.threads.find(t => t.id === id) || null;
+const putThread = (threads, thread) => (threads.some(t => t.id === thread.id) ? threads.map(t => (t.id === thread.id ? thread : t)) : [thread, ...threads]);
+/** Open a suggestion's thread, making it on first use (suggestions saved by an earlier version have none). */
+function openThread(suggestionId) {
+  const s = state.get();
+  const suggestion = s.suggestions.find(x => x.id === suggestionId);
+  if (!suggestion) return;
+  const existing = s.threads.find(t => t.suggestionId === suggestionId);
+  if (existing) { state.set({ threadId: existing.id }); return; }
+  const thread = newThread(suggestion);
+  state.set({ threads: [thread, ...s.threads], threadId: thread.id });
+  persist();
+}
+
 const composer = createComposer(composerRoot, {
   onSend(text) {
     const suggestions = addSuggestion(state.get().suggestions, text, new Date().toISOString());
-    notedId = suggestions[0].id;
-    state.set({ suggestions, guideDone: true });
+    state.set({ suggestions });
+    openThread(suggestions[0].id);
+  },
+  onOpen: openThread,
+});
+composer.render([]);
+
+let sample = null, abortTurn = null;
+/** Ask Claude for the open thread's next turn. `text`, when given, is what the person just wrote. */
+async function analyse(text) {
+  const s = state.get();
+  let thread = threadOf(s, s.threadId);
+  if (!thread || s.running || thread.state !== 'open' || !sample) return;
+  const at = new Date().toISOString();
+  const lastSaid = [...thread.turns].reverse().find(t => !t.error);
+  if (text) thread = addUserTurn(thread, text, at);
+  else if (lastSaid && lastSaid.role === 'assistant') thread = addUserTurn(thread, T.talk.reanalyse, at);
+  const abort = new AbortController();
+  abortTurn = () => abort.abort();
+  state.set({ threads: putThread(s.threads, thread), running: { threadId: thread.id } });
+  talk.progress(0);
+  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, onProgress: p => talk.progress(p.chars) });
+  abortTurn = null;
+  const now = state.get();
+  if (!threadOf(now, thread.id)) { state.set({ running: null }); return; }               // the workspace was replaced: the thread is gone
+  if (now.ws !== result.base) {
+    state.set({ running: null, threads: putThread(now.threads, addAssistantTurn(thread, { text: '', at: new Date().toISOString(), error: 'outdated' })) });
+  } else {
+    state.set({ running: null, ws: result.ws, threads: putThread(now.threads, result.thread) });
+  }
+  persist();
+}
+
+const talk = createTalk(threadRoot, {
+  back: () => state.set({ threadId: null }),
+  analyse: () => analyse(null),
+  send: text => analyse(text),
+  stop: () => { if (abortTurn) abortTurn(); },
+  setTier(tier) {
+    const s = state.get(), thread = threadOf(s, s.threadId);
+    if (thread) { state.set({ threads: putThread(s.threads, { ...thread, tier: tier === 'complex' ? 'complex' : 'default' }) }); persist(); }
+  },
+  drop() {
+    const s = state.get(), thread = threadOf(s, s.threadId);
+    if (!thread || s.running) return;
+    state.set({ ws: withoutDraft(s.ws, thread), threads: putThread(s.threads, { ...thread, state: 'dropped', csId: null, decisions: {} }), threadId: null });
     persist();
   },
 });
-composer.render([], null);
+
+/** Which of the guide's three steps the person is on. */
+function guideStep(s) {
+  if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported')) return 2;
+  return s.threads.some(t => t.state === 'open' && draftOf(t, s.ws)) ? 1 : 0;
+}
 
 // ---------- redraw on change ----------
 state.subscribe((next, prev) => {
   if (next.notices !== prev.notices) renderNotices(el('notices'), next.notices);
-  if (next.suggestions !== prev.suggestions) composer.render(next.suggestions, notedId);
-  if (next.guideDone !== prev.guideDone || next.source !== prev.source || next.ws !== prev.ws) {
-    fill(guideSlot, next.guideDone || !next.ws ? null : guide({
-      ready: next.source === 'example' ? T.guide.ready : [],
+  if (!next.ws) return;
+  const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source'].some(k => next[k] !== prev[k]);
+  if (talkChanged) {
+    const statusOf = suggestion => { const t = next.threads.find(x => x.suggestionId === suggestion.id); return t ? threadStatus(t, next.ws) : 'new'; };
+    composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x) })));
+    const thread = threadOf(next, next.threadId);
+    composerRoot.hidden = Boolean(thread);
+    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), canCall: next.canCall, stale: false });
+    fill(guideSlot, next.guideDone ? null : guide({
+      step: guideStep(next),
+      ready: next.source === 'example' && !thread ? T.guide.ready : [],
       onPick: text => composer.setText(text),
       onDone: () => { state.set({ guideDone: true }); persist(); },
     }));
   }
-  if (!next.ws) return;
   if (next.ws !== prev.ws) {
     renderBar(el('bar'), next.ws, actions);
     const skills = next.ws.tree.children;
@@ -140,7 +217,7 @@ function dropNotice(match) {
 // ---------- keeping the session between visits ----------
 let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
 let changedWhileLoading = false, openedWhileLoading = false;
-const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone }; };
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads }; };
 /** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
 function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
@@ -172,7 +249,7 @@ function showLoadFailure(error) {
 /** A skill was opened while the saved copy was still being read: only the person can say which to keep. */
 function askWhichToKeep(saved) {
   const namesOf = ws => ws.tree.children.map(n => n.name).join('、');
-  const keepSaved = () => { closeDialog(); showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
+  const keepSaved = () => { closeDialog(); if (abortTurn) abortTurn(); showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, threads: saved.threads || [], threadId: null, running: null, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
   let chosen = false;
   openDialog({ title: T.store.whichTitle, onClose: () => { if (!chosen) { chosen = true; keepSaved(); } }, content: [   // closing without a choice keeps the saved work
     h('p', {}, T.store.whichBody(namesOf(saved.ws), namesOf(state.get().ws))),
@@ -186,7 +263,8 @@ function askWhichToKeep(saved) {
 /** Replace what is on screen. Suggestions belong to the workspace they were written for, so they go with it. */
 function replaceWith(ws, source, notes) {
   closeDialog();
-  showWorkspace(ws, source, { suggestions: [] });
+  if (abortTurn) abortTurn();                                          // a reply on its way belongs to the old workspace
+  showWorkspace(ws, source, { suggestions: [], threads: [], threadId: null, running: null });
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
   if (!saver) { openedWhileLoading = true; return; }
@@ -275,6 +353,11 @@ try {
   state.set({ notices: [{ id: 'boot', tone: 'warn', text: T.loadingFailed }] });
   throw e;
 }
+// Claude in the page: there or not, the page works; analysis shows itself only when it is.
+(async () => {
+  try { sample = window.claude ? await window.claude.use('sample') : null; } catch { sample = null; }
+  state.set({ canCall: typeof sample === 'function' });
+})();
 const found = await connect({ claude: window.claude, openBrowser: idbBackend });
 dbUnreachable = found.dbUnreachable;
 const waited = state.get();                                        // what the person did while the saved copy was read
@@ -284,8 +367,11 @@ if (found.error) {
 } else if (found.session && openedWhileLoading) {
   askWhichToKeep(found.session);
 } else if (found.session) {
+  if (abortTurn) abortTurn();
   showWorkspace(found.session.ws, found.session.source, {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
+    threads: [...waited.threads, ...(found.session.threads || [])],
+    running: null,
     guideDone: found.session.guideDone || waited.guideDone,
   });
 }

@@ -1,5 +1,5 @@
 // The suggestion box: one place to say, in plain words, what should change.
-// In this version a suggestion is only written down; the page says so and analyses nothing.
+// Writing one opens its thread (talk.js), where Claude is asked to analyse it.
 
 import { h, fill } from './dom.js';
 import { T } from './text.js';
@@ -32,7 +32,7 @@ function when(at) {
  * Build the box once; call render() when the list changes and setText() to fill the box.
  * onSend(text) receives a checked, trimmed suggestion.
  */
-export function createComposer(root, { onSend }) {
+export function createComposer(root, { onSend, onOpen }) {
   const box = h('textarea', { id: 'suggestion-box', rows: '4', placeholder: T.composer.placeholder, 'aria-label': T.composer.label, 'aria-describedby': 'composer-error' });
   const problem = h('p', { class: 'composer-error', id: 'composer-error', role: 'alert' });
   const send = h('button', { type: 'button', class: 'solid', id: 'send-suggestion', disabled: true }, T.composer.send);
@@ -62,15 +62,17 @@ export function createComposer(root, { onSend }) {
 
   return {
     setText(text) { box.value = text; check(); box.focus(); },
-    /** notedId: the suggestion written just now, which carries the note about what happens to it. */
-    render(suggestions, notedId) {
+    /** items: the suggestions, newest first, each with `status` (a key of T.talk.state). */
+    render(items) {
       fill(list,
         h('h3', {}, T.composer.listTitle),
-        suggestions.length
-          ? h('ul', {}, suggestions.map(s => h('li', { class: 'suggestion', dataset: { id: s.id } },
-              h('p', { class: 'suggestion-text' }, s.text),
-              h('time', { class: 'suggestion-when', datetime: s.at }, when(s.at)),
-              s.id === notedId ? h('p', { class: 'suggestion-note', role: 'status' }, T.composer.noted) : null)))
+        items.length
+          ? h('ul', {}, items.map(s => h('li', { class: 'suggestion', dataset: { id: s.id, state: s.status } },
+              h('button', { type: 'button', class: 'suggestion-open', onclick: () => onOpen(s.id) },
+                h('span', { class: 'suggestion-text' }, s.text)),
+              h('div', { class: 'suggestion-foot' },
+                h('time', { class: 'suggestion-when', datetime: s.at }, when(s.at)),
+                h('span', { class: `tag suggestion-state state-${s.status}` }, T.talk.state[s.status])))))
           : h('p', { class: 'suggestions-empty' }, T.composer.empty));
     },
   };

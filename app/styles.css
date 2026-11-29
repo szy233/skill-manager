@@ -268,9 +268,6 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 }
 .guide li.now::before { background: var(--mark); color: var(--mark-ink); border-color: var(--mark-ink); }
 .guide li.now .guide-step { font-weight: 600; }
-.guide li.soon { color: var(--ink-2); }
-.guide li.soon::before { border-color: var(--rule); }
-.guide-soon { border-color: var(--rule); color: var(--ink-2); }
 .guide-ready { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin-top: var(--s1); }
 .guide-ready p { font-size: 13px; color: var(--ink-2); }
 .guide-ready .ready { white-space: normal; text-align: left; }
@@ -300,3 +297,45 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .help-list { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); }
 .help-list dt { font-weight: 600; white-space: nowrap; }
 .help-list dd { margin: 0; color: var(--ink-2); }
+
+/* ---------- the guide's three live steps ---------- */
+.guide li.next, .guide li.done { color: var(--ink-2); }
+.guide li.next::before { border-color: var(--rule); }
+.guide li.done::before { content: "✓"; border-color: var(--ink-2); }
+.guide-hint { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
+
+/* ---------- the list of suggestions ---------- */
+.suggestion-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.suggestion-open:hover .suggestion-text { text-decoration: underline; text-underline-offset: 3px; }
+.suggestion-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s1); }
+.suggestion-when { margin-top: 0; }
+.suggestion-state { font-size: 12px; border-color: var(--rule); color: var(--ink-2); }
+.suggestion-state.state-draft, .suggestion-state.state-asking { border-color: var(--mark-ink); background: var(--mark); color: var(--mark-ink); }
+
+/* ---------- one suggestion's thread ---------- */
+.thread-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s3); }
+.thread-state { font-size: 12px; }
+.turns { list-style: none; margin: 0 0 var(--s4); padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.turn-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.turn-user { border-left: 3px solid var(--ink); padding-left: var(--s3); }
+.turn-when { display: block; color: var(--ink-2); font-size: 12px; }
+.turn-who { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
+.turn-claude { background: var(--desk); border-radius: 6px; padding: var(--s3); }
+.turn-asks { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--rule); }
+.turn-asks p { font-size: 13px; font-weight: 600; }
+.turn-asks ul { margin: var(--s1) 0 0; padding-left: 1.2em; }
+.turn-asks li { overflow-wrap: anywhere; }
+.turn-note { margin-top: var(--s2); font-size: 13px; color: var(--ink-2); }
+.turn-error { border-left: 3px solid var(--alarm); padding-left: var(--s3); font-size: 13px; }
+.talk-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
+.talk-consent, .talk-nosample, .talk-closed { font-size: 13px; color: var(--ink-2); margin-top: var(--s2); line-height: 1.6; }
+.talk-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); font-size: 13px; }
+.talk-progress button { margin-left: auto; }
+.talk-followup textarea {
+  display: block; width: 100%; resize: vertical; min-height: 72px; max-height: 30vh; font: inherit; line-height: 1.6;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 6px; padding: 8px 12px;
+}
+.talk-followup textarea::placeholder { color: var(--ink-2); }
+#tier { font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; }
+#drop-thread { display: block; margin-top: var(--s4); font-size: 13px; color: var(--ink-2); }
+#drop-thread:disabled { opacity: 0.5; cursor: default; }
