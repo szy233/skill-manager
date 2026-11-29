@@ -1,0 +1,585 @@
+{
+ "format": "skill-bubble/bundle@1",
+ "exported": "2026-01-01T00:00:00Z",
+ "tool": "0.5.0",
+ "files": {
+  "book-notes/SKILL.md": {
+   "text": "---\nname: book-notes\ndescription: >-\n  Write a note on a book the user has read or is reading: what it argues, the\n  passages worth keeping, and what to do with it. Use when the user finishes a\n  book, a long chapter or an essay collection and wants it captured.\n---\n# Book notes\n\nA book note is for the reader who will open it a year from now and needs the book's argument in five minutes. It follows `note-basics` for dates, quotes, file names and tags.\n\n## Steps\n\n1. Write the date, the title, the author and the edition you read, as `note-basics` says for the first line and the file name.\n2. State the book's main argument in two sentences at most.\n3. List the three to five claims that carry the argument, each with the chapter it comes from.\n4. Keep the passages worth rereading, quoted the way `note-basics` says, with their page numbers.\n5. Write what you disagree with and why, even if it is only one line.\n6. Finish with what the book changes for you: a habit, a decision, a book to read next.\n\n## Length\n\n- Follow the limits in `references/length.md`.\n"
+  },
+  "book-notes/references/length.md": {
+   "text": "# Length\n\n- A book note fits on one page: about 400 words.\n- The argument takes two sentences; each claim takes one.\n- Keep at most six passages.\n"
+  },
+  "note-basics/SKILL.md": {
+   "text": "---\nname: note-basics\ndescription: >-\n  The practice every kind of note shares: how a note is dated, how a source is\n  quoted, where notes are kept and how they are named. Use it together with a\n  skill for one kind of note (books, talks) whenever a note is written or filed.\n---\n# Note basics\n\nEvery note follows the same few habits, so that any note can be found, trusted and reused later. The skills for particular kinds of note rely on these and do not repeat them.\n\n## Dating and naming\n\n1. Put the date the note was written on its first line, in the form 2026-01-31.\n2. Name the file after the date and a short subject, all lowercase, words joined by hyphens.\n3. When a note is revised, keep the first date and add the date of the revision under it.\n\n## Quoting\n\n1. Quote at most two lines at a time, and give the page, the minute or the slide it came from.\n2. Mark a paraphrase as a paraphrase; never put someone else's words in quotation marks unless they are exact.\n3. When the exact wording does not matter, write the point in your own words instead of quoting.\n\n## Where notes live\n\n1. Keep every note in one folder, with one subfolder per kind of note.\n2. End every note with a line of tags, at most five, chosen from the tags already in use where one fits.\n"
+  },
+  "talk-notes/SKILL.md": {
+   "text": "---\nname: talk-notes\ndescription: >-\n  Write a note on a talk, a lecture or a meeting presentation the user attended\n  or watched. Use when the user shares slides, a recording or rough notes from a\n  talk and wants a note they can share or come back to.\n---\n# Talk notes\n\nA talk note keeps what the speaker claimed, what convinced you and what you want to follow up. Dates, quotes, file names and tags are done the way `note-basics` says.\n\n## Steps\n\n1. Write the date, the speaker, the event and where the recording or slides are.\n2. Write the speaker's main claim in one sentence, in your own words.\n3. List the evidence the speaker gave for it, one line each, with the minute or the slide.\n4. Write down the questions from the audience and the answers, briefly.\n5. Note what you want to check or read afterwards, each with a name or a link.\n"
+  }
+ },
+ "config": {
+  "version": 1,
+  "skills": {
+   "book-notes": {
+    "short": "book-notes"
+   },
+   "note-basics": {
+    "short": "note-basics"
+   },
+   "talk-notes": {
+    "short": "talk-notes"
+   }
+  },
+  "landing": "direct",
+  "count": "mixed",
+  "records": [],
+  "protected": [],
+  "guarded": [],
+  "numbers": [
+   "(^|/)(params|parameters|thresholds|limits|constants)\\.md$"
+  ],
+  "budgets": [
+   {
+    "key": "book-notes",
+    "label": "book-notes",
+    "cap": 194,
+    "match": "^book-notes/.*\\.md$"
+   },
+   {
+    "key": "note-basics",
+    "label": "note-basics",
+    "cap": 212,
+    "match": "^note-basics/.*\\.md$"
+   },
+   {
+    "key": "talk-notes",
+    "label": "talk-notes",
+    "cap": 122,
+    "match": "^talk-notes/.*\\.md$"
+   }
+  ],
+  "artifacts": [],
+  "expandFences": [],
+  "ruleRefs": [],
+  "refRules": []
+ },
+ "registry": {
+  "version": 1,
+  "nodes": {
+   "book-notes": {
+    "created": "2026-01-01",
+    "key": "book-notes",
+    "skill": "book-notes",
+    "kind": "skill",
+    "name": "book-notes",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     8,
+     23
+    ],
+    "fp": "801ef0ed7b4ae74b",
+    "txt": "book-notes write a note on a book the user has read or is reading: what it argues, the passages worth keeping, and what to do with it. use when the user finishes a book, a long chapter or an essay collection and wants it captured. a book note is for the reader who will open it a year from now and needs the book's argument in five minutes. it follows note-basics for dates, quotes, file names and tags.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.length": {
+    "created": "2026-01-01",
+    "key": "book-notes:length",
+    "skill": "book-notes",
+    "kind": "file",
+    "name": "length.md",
+    "file": "book-notes/references/length.md",
+    "lines": [
+     1,
+     5
+    ],
+    "fp": "a6d316d4c5f0a5d5",
+    "txt": "length.md",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.length#1": {
+    "created": "2026-01-01",
+    "key": "book-notes:length#1",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "A book note fits on one page:…",
+    "file": "book-notes/references/length.md",
+    "lines": [
+     3,
+     3
+    ],
+    "fp": "113a04bf25d5a525",
+    "txt": "a book note fits on one page:… - a book note fits on one page: about 400 words.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.length#2": {
+    "created": "2026-01-01",
+    "key": "book-notes:length#2",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "The argument takes two sentences; each claim…",
+    "file": "book-notes/references/length.md",
+    "lines": [
+     4,
+     4
+    ],
+    "fp": "957c2fdbe7df861f",
+    "txt": "the argument takes two sentences; each claim… - the argument takes two sentences; each claim takes one.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.length#3": {
+    "created": "2026-01-01",
+    "key": "book-notes:length#3",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "Keep at most six passages.",
+    "file": "book-notes/references/length.md",
+    "lines": [
+     5,
+     5
+    ],
+    "fp": "9b8b5eabb2cd94d0",
+    "txt": "keep at most six passages. - keep at most six passages.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/length": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/length",
+    "skill": "book-notes",
+    "kind": "section",
+    "name": "Length",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     21,
+     23
+    ],
+    "fp": "e1f9d7329ee51fab",
+    "txt": "length - follow the limits in references/length.md .",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps",
+    "skill": "book-notes",
+    "kind": "section",
+    "name": "Steps",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     12,
+     19
+    ],
+    "fp": "6578912eabc4ebb2",
+    "txt": "steps",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#1": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#1",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "1. Write the date, the title, the author…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     14,
+     14
+    ],
+    "fp": "1bf6dcff9887fd98",
+    "txt": "1. write the date, the title, the author… 1. write the date, the title, the author and the edition you read, as note-basics says for the first line and the file name.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#2": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#2",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "2. State the book's main argument in two…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     15,
+     15
+    ],
+    "fp": "481712cb82cc538a",
+    "txt": "2. state the book's main argument in two… 2. state the book's main argument in two sentences at most.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#3": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#3",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "3. List the three to five claims that…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     16,
+     16
+    ],
+    "fp": "701a156603f0bf89",
+    "txt": "3. list the three to five claims that… 3. list the three to five claims that carry the argument, each with the chapter it comes from.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#4": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#4",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "4. Keep the passages worth rereading, quoted the…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     17,
+     17
+    ],
+    "fp": "a4a75f096f929e8d",
+    "txt": "4. keep the passages worth rereading, quoted the… 4. keep the passages worth rereading, quoted the way note-basics says, with their page numbers.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#5": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#5",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "5. Write what you disagree with and why,…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     18,
+     18
+    ],
+    "fp": "74c663d7cd2d7e82",
+    "txt": "5. write what you disagree with and why,… 5. write what you disagree with and why, even if it is only one line.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "book-notes.skill/steps#6": {
+    "created": "2026-01-01",
+    "key": "book-notes:skill/steps#6",
+    "skill": "book-notes",
+    "kind": "rule",
+    "name": "6. Finish with what the book changes for…",
+    "file": "book-notes/SKILL.md",
+    "lines": [
+     19,
+     19
+    ],
+    "fp": "d849b0cb4b43397f",
+    "txt": "6. finish with what the book changes for… 6. finish with what the book changes for you: a habit, a decision, a book to read next.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics": {
+    "created": "2026-01-01",
+    "key": "note-basics",
+    "skill": "note-basics",
+    "kind": "skill",
+    "name": "note-basics",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     8,
+     27
+    ],
+    "fp": "673714c70ef4bba5",
+    "txt": "note-basics the practice every kind of note shares: how a note is dated, how a source is quoted, where notes are kept and how they are named. use it together with a skill for one kind of note (books, talks) whenever a note is written or filed. every note follows the same few habits, so that any note can be found, trusted and reused later. the skills for particular kinds of note rely on these and do not repeat them.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/dating-and-naming": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/dating-and-naming",
+    "skill": "note-basics",
+    "kind": "section",
+    "name": "Dating and naming",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     12,
+     16
+    ],
+    "fp": "19420d7e98dc09a7",
+    "txt": "dating and naming",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/dating-and-naming#1": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/dating-and-naming#1",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "1. Put the date the note was written…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     14,
+     14
+    ],
+    "fp": "bf7a64cf5bc5d039",
+    "txt": "1. put the date the note was written… 1. put the date the note was written on its first line, in the form 2026-01-31.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/dating-and-naming#2": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/dating-and-naming#2",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "2. Name the file after the date and…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     15,
+     15
+    ],
+    "fp": "05e3a29a024a5cf6",
+    "txt": "2. name the file after the date and… 2. name the file after the date and a short subject, all lowercase, words joined by hyphens.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/dating-and-naming#3": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/dating-and-naming#3",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "3. When a note is revised, keep the…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     16,
+     16
+    ],
+    "fp": "830a7cf36e4c2678",
+    "txt": "3. when a note is revised, keep the… 3. when a note is revised, keep the first date and add the date of the revision under it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/quoting": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/quoting",
+    "skill": "note-basics",
+    "kind": "section",
+    "name": "Quoting",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     18,
+     22
+    ],
+    "fp": "7216cc989e7849d7",
+    "txt": "quoting",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/quoting#1": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/quoting#1",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "1. Quote at most two lines at a…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     20,
+     20
+    ],
+    "fp": "0554bbb4a4080aab",
+    "txt": "1. quote at most two lines at a… 1. quote at most two lines at a time, and give the page, the minute or the slide it came from.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/quoting#2": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/quoting#2",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "2. Mark a paraphrase as a paraphrase; never…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     21,
+     21
+    ],
+    "fp": "9beb8b873dcc4edb",
+    "txt": "2. mark a paraphrase as a paraphrase; never… 2. mark a paraphrase as a paraphrase; never put someone else's words in quotation marks unless they are exact.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/quoting#3": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/quoting#3",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "3. When the exact wording does not matter,…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     22,
+     22
+    ],
+    "fp": "cb1f2f6e771e178a",
+    "txt": "3. when the exact wording does not matter,… 3. when the exact wording does not matter, write the point in your own words instead of quoting.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/where-notes-live": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/where-notes-live",
+    "skill": "note-basics",
+    "kind": "section",
+    "name": "Where notes live",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     24,
+     27
+    ],
+    "fp": "99aa18f305713b0c",
+    "txt": "where notes live",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/where-notes-live#1": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/where-notes-live#1",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "1. Keep every note in one folder, with…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     26,
+     26
+    ],
+    "fp": "4edb075a72f251f1",
+    "txt": "1. keep every note in one folder, with… 1. keep every note in one folder, with one subfolder per kind of note.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "note-basics.skill/where-notes-live#2": {
+    "created": "2026-01-01",
+    "key": "note-basics:skill/where-notes-live#2",
+    "skill": "note-basics",
+    "kind": "rule",
+    "name": "2. End every note with a line of…",
+    "file": "note-basics/SKILL.md",
+    "lines": [
+     27,
+     27
+    ],
+    "fp": "19aca4aa3e055661",
+    "txt": "2. end every note with a line of… 2. end every note with a line of tags, at most five, chosen from the tags already in use where one fits.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes": {
+    "created": "2026-01-01",
+    "key": "talk-notes",
+    "skill": "talk-notes",
+    "kind": "skill",
+    "name": "talk-notes",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     8,
+     18
+    ],
+    "fp": "d46bd505cdfc5891",
+    "txt": "talk-notes write a note on a talk, a lecture or a meeting presentation the user attended or watched. use when the user shares slides, a recording or rough notes from a talk and wants a note they can share or come back to. a talk note keeps what the speaker claimed, what convinced you and what you want to follow up. dates, quotes, file names and tags are done the way note-basics says.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps",
+    "skill": "talk-notes",
+    "kind": "section",
+    "name": "Steps",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     12,
+     18
+    ],
+    "fp": "6578912eabc4ebb2",
+    "txt": "steps",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps#1": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps#1",
+    "skill": "talk-notes",
+    "kind": "rule",
+    "name": "1. Write the date, the speaker, the event…",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     14,
+     14
+    ],
+    "fp": "8bc01bea13e74dd7",
+    "txt": "1. write the date, the speaker, the event… 1. write the date, the speaker, the event and where the recording or slides are.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps#2": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps#2",
+    "skill": "talk-notes",
+    "kind": "rule",
+    "name": "2. Write the speaker's main claim in one…",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     15,
+     15
+    ],
+    "fp": "66b3111a39527084",
+    "txt": "2. write the speaker's main claim in one… 2. write the speaker's main claim in one sentence, in your own words.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps#3": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps#3",
+    "skill": "talk-notes",
+    "kind": "rule",
+    "name": "3. List the evidence the speaker gave for…",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     16,
+     16
+    ],
+    "fp": "40bd503aca897f97",
+    "txt": "3. list the evidence the speaker gave for… 3. list the evidence the speaker gave for it, one line each, with the minute or the slide.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps#4": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps#4",
+    "skill": "talk-notes",
+    "kind": "rule",
+    "name": "4. Write down the questions from the audience…",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     17,
+     17
+    ],
+    "fp": "8975f2f8079f3a16",
+    "txt": "4. write down the questions from the audience… 4. write down the questions from the audience and the answers, briefly.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "talk-notes.skill/steps#5": {
+    "created": "2026-01-01",
+    "key": "talk-notes:skill/steps#5",
+    "skill": "talk-notes",
+    "kind": "rule",
+    "name": "5. Note what you want to check or…",
+    "file": "talk-notes/SKILL.md",
+    "lines": [
+     18,
+     18
+    ],
+    "fp": "859b0554ee567aa4",
+    "txt": "5. note what you want to check or… 5. note what you want to check or read afterwards, each with a name or a link.",
+    "status": "live",
+    "seen": "2026-01-01"
+   }
+  }
+ },
+ "changeSets": [],
+ "history": [],
+ "trash": []
+}

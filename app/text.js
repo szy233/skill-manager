@@ -314,6 +314,7 @@ export const T = {
     copied: '已复制',
   },
   switcher: {
+    openFamily: '打开另一个示例：三个相关的 skill',
     title: '换一个 skill',
     how: '把 skill 的文件夹、.zip 或 .skill 文件拖到页面上任何地方，或者从下面选。',
     pickFolder: '选文件夹',

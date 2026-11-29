@@ -45,3 +45,18 @@ test('a suggestion can be validated, landed and undone on the example', async ()
   const back = undo(landed, 'h1', { today: '2026-01-02' });
   for (const [p, t] of ws.files) assert.deepEqual(back.files.get(p), t, p);
 });
+
+// ---- P6: the three-skill example ----
+test('the family example: one base skill, two that rely on it, nothing repeated between them', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { importBundle } = await import('../core/bundle.js');
+  const { skillRelations } = await import('../core/relations.js');
+  const { findSignals } = await import('../core/signals.js');
+  const ws = importBundle(readFileSync(new URL('../app/example-family.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+  const r = skillRelations(ws);
+  assert.deepEqual(Object.fromEntries(r.skills.map(s => [s.name, s.role])), { 'book-notes': 'upper', 'note-basics': 'base', 'talk-notes': 'upper' });
+  assert.deepEqual(r.signals, []);
+  assert.deepEqual(findSignals(ws).similar, [], 'the two upper skills repeat nothing of the base');
+  assert.equal(ws.budgets.length, 3);
+  assert.ok(ws.budgets.every(b => b.now < b.cap));
+});

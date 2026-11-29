@@ -697,13 +697,17 @@ const replaceCarefully = (ws, source, notes) => {
 };
 
 const onExample = name => { const s = state.get(); return s.source === 'example' && s.ws.tree.children.some(n => n.name === name); };
-const onFirstExample = () => onExample('reading-notes'), onSecondExample = () => onExample('meeting-notes');
-/** The second example: a skill written the way skills grow, for trying 整理. */
-async function openRepetitive() {
+const onFirstExample = () => onExample('reading-notes'), onSecondExample = () => onExample('meeting-notes'), onFamilyExample = () => onExample('note-basics');
+/** Another example, from a file of the page. */
+async function openExampleFile(path) {
   let text;
-  try { text = await (await fetch('app/example-repetitive.json')).text(); replaceCarefully(importBundle(text), 'example', []); }
+  try { text = await (await fetch(path)).text(); replaceCarefully(importBundle(text), 'example', []); }
   catch { const shown = document.querySelector('#dialog-root .dialog-error'); if (shown) shown.textContent = T.loadingFailed; }
 }
+/** The second example: a skill written the way skills grow, for trying 整理. */
+const openRepetitive = () => openExampleFile('app/example-repetitive.json');
+/** The third: three skills, one of them the base of the other two, for skill 之间. */
+const openFamily = () => openExampleFile('app/example-family.json');
 
 function openSwitcher(problem = '') {
   const status = h('p', { class: 'dialog-error', role: 'alert' }, problem);
@@ -724,6 +728,8 @@ function openSwitcher(problem = '') {
         : h('button', { type: 'button', class: 'quiet', id: 'back-to-example', onclick: () => replaceCarefully(importBundle(exampleText), 'example', []) }, T.switcher.backToExample),
       onSecondExample() ? null
         : h('button', { type: 'button', class: 'quiet', id: 'open-repetitive', onclick: openRepetitive }, T.shape.openRepetitive),
+      onFamilyExample() ? null
+        : h('button', { type: 'button', class: 'quiet', id: 'open-family', onclick: openFamily }, T.switcher.openFamily),
       h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close)),
   ] });
 }

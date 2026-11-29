@@ -56,6 +56,8 @@ await writeFile(new URL('governed.json', out), exportBundle(governed, { now: '20
 // The repetitive example, to open in place of the first one.
 const { copyFile } = await import('node:fs/promises');
 await copyFile(new URL('../../app/example-repetitive.json', import.meta.url), new URL('repetitive.json', out));
+// The three-skill example, likewise.
+await copyFile(new URL('../../app/example-family.json', import.meta.url), new URL('family.json', out));
 
 // A large skill with real near-copies: more comparing than one pass allows (the result is partial).
 {
