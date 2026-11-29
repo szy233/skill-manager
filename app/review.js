@@ -70,8 +70,9 @@ export function review(ws, cs, decisions = {}) {
       return T.review.overBudget(b ? b.label : reason, b ? b.after - b.cap : 0);
     }
     if (reason.startsWith('ai_net_increase:')) {
-      const b = live.budgets.find(x => x.key === reason.slice('ai_net_increase:'.length));
-      return T.review.aiGrows(b ? b.label : reason);
+      const key = reason.slice('ai_net_increase:'.length);                 // a group's key, or the path of a file no group counts
+      const b = live.budgets.find(x => x.key === key);
+      return T.review.aiGrows(b ? b.label : key);
     }
     return T.review.cannotApply;
   });

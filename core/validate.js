@@ -6,6 +6,7 @@ import { resolveId } from './workspace.js';
 import { applyOps, renameScan } from './splice.js';
 import { measureBudgets, walk } from './graph.js';
 import { sha1Hex } from './sha1.js';
+import { countWords } from './words.js';
 import { OPS } from './changeset.js';
 
 const hasText = s => typeof s === 'string' && s.trim() !== '';
@@ -29,6 +30,7 @@ function textProblem(text, allowHeadings) {
 }
 
 const EVIDENCE_TYPES = ['similar', 'same_meaning', 'superseded', 'broken_ref', 'long', 'over_budget'];
+const REMOVAL_GROUNDS = ['similar', 'same_meaning', 'superseded', 'broken_ref'];   // what lets an AI list remove a unit
 const squash = s => String(s).replace(/\s+/g, ' ').trim();
 
 /**
@@ -103,7 +105,8 @@ export function protectedDrift(before, after) {
  *   ownerOk    ids of ops on guarded text that the owner has explicitly approved
  * Returns a Verdict: per-op status, issues and notes ("new_unit", "loosens"), budgets before and after,
  * invalid IDs, ripple, and whether the counted ops may land. A change set with source "ai" is held
- * to more: no add, no protected or guarded text, no loosening, evidence on every op, no group larger.
+ * to more: no add, no protected or guarded text, no change to the description, no loosening, evidence
+ * on every op, removal only of what is duplicated, superseded or broken, and no group or file larger.
  */
 export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   const invalid = new Set();
@@ -188,9 +191,21 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
     // 4c. what Claude may propose unasked
     if (byAi) {
       if (scope.some(n => n.layer === 'protected' || n.guarded)) return stop('void', 'ai_protected', 'protected and guarded text is changed only at the owner\'s request');
+      if (scope.some(n => n.bkind === 'frontmatter')) return stop('void', 'ai_description', 'the description decides when the skill is used; it changes only at the owner\'s request');
       if (op.loosens === true) return stop('void', 'ai_loosens', 'a requirement is loosened only at the owner\'s request');
       const problem = checkEvidence(ws, op.evidence, isRename ? [] : touched.map(n => n.id));
       if (problem) return stop('void', problem, 'the op must name the units that are its evidence');
+      const evidenceIds = op.evidence.units.map(id => resolveId(ws, id).id);
+      // A rename's evidence names at least one unit it changes.
+      if (isRename && !touched.some(n => evidenceIds.includes(n.id))) return stop('void', 'ai_bad_evidence', 'the evidence names no unit this rename changes');
+      // Text is removed only as a duplicate or as superseded — and then something it duplicates
+      // or that supersedes it stays — or because it points at something that does not exist.
+      if (op.op === 'retire' || op.op === 'merge') {
+        const gone = new Set(removedIds);
+        const grounds = REMOVAL_GROUNDS.includes(op.evidence.type);
+        const remains = op.evidence.type === 'broken_ref' || evidenceIds.some(id => !gone.has(id));
+        if (!grounds || !remains) return stop('void', 'ai_bad_evidence', 'a unit is removed only as a duplicate of, or superseded by, a unit that stays');
+      }
     }
     if (op.op === 'add') out.notes.push('new_unit');
     if (op.loosens === true) out.notes.push('loosens');
@@ -221,10 +236,11 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   // budgets: apply the counted ops to a scratch copy and count again
   const counted = ops.filter(o => o.status === 'ok' && (decisions === null || decisions[o.id] === 'accept')).map(o => o.id);
   const reasons = [];
-  let after = ws.budgets;
+  let after = ws.budgets, changedFiles = new Map();
   if (counted.length) {
     try {
       const { files } = applyOps(ws, cs.ops.filter(o => counted.includes(o.id)));
+      changedFiles = files;
       after = measureBudgets(new Map([...ws.files, ...files]), ws.config);
     } catch (e) {
       reasons.push(`cannot_apply:${e.code || 'error'}`);
@@ -236,7 +252,16 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
     return { key: b.key, label: b.label, cap: b.cap, before: b.now, after: after[i].now, delta, over, blocked: over && delta > 0 };
   });
   for (const b of budgets) if (b.blocked) reasons.push(`over_budget:${b.key}`);
-  if (byAi) for (const b of budgets) if (b.delta > 0) reasons.push(`ai_net_increase:${b.key}`);
+  if (byAi) {
+    for (const b of budgets) if (b.delta > 0) reasons.push(`ai_net_increase:${b.key}`);
+    // A file that no group counts may not grow either: the reason names its path.
+    const groups = ws.config.budgets.map(g => new RegExp(g.match));
+    for (const [path, text] of changedFiles) {
+      if (typeof text !== 'string' || groups.some(re => re.test(path))) continue;
+      const before = ws.files.get(path);
+      if (countWords(text, ws.config.count) > countWords(typeof before === 'string' ? before : '', ws.config.count)) reasons.push(`ai_net_increase:${path}`);
+    }
+  }
 
   // ripple: units that point at changed text and that the change set never mentions
   const ripple = [];

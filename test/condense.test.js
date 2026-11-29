@@ -114,3 +114,60 @@ test('an AI merge with a table and evidence that shrinks the skill lands and und
   assert.ok(landed.files.get('demo/SKILL.md').includes(MERGED));
   assert.deepEqual([...undo(landed, landed.history[0].id, { today: '2026-01-03' }).files], [...ws0.files]);
 });
+
+// ---- review fixes: what an AI list still could do ----
+const D = 'd.skill#description';
+const withExtra = () => {
+  const ws = roomy();
+  const files = new Map(ws.files).set('demo/references/extra.md', '# Extra\n\n- One thing here.\n- Another thing here.\n');
+  return openWorkspace({ files, config: ws.config, today: '2026-01-01' });
+};
+
+test('an AI list may not change the description, longer or shorter, by rewrite or by rename', () => {
+  const ws = roomy();
+  assert.deepEqual(one(ws, aiOf([{ ...rw(D, 'Demo skill. Use it for everything, always, in every single conversation.'), evidence: ev('long', D) }])), ['void', ['ai_description']]);
+  assert.deepEqual(one(ws, aiOf([{ ...rw(D, 'Demo.'), evidence: ev('long', D) }])), ['void', ['ai_description']]);
+  assert.deepEqual(one(ws, aiOf([{ op: 'rename_term', from: 'Demo', to: 'Demonstration of every feature', evidence: ev('same_meaning', D) }])), ['void', ['ai_description']]);
+  assert.equal(one(ws, csOf([rw(D, 'Demo skill, for demos.')]))[0], 'ok', 'a person may');
+});
+
+test('an AI list may not grow a file that no budget group counts', () => {
+  const ws = withExtra();
+  const X1 = 'd.extra#1';
+  assert.ok(ws.byId.has(X1) && !ws.budgets.some(b => new RegExp(ws.config.budgets[0].match).test('demo/references/extra.md')));
+  const grow = aiOf([{ ...rw(X1, '- One thing here, and a good deal more that nobody asked for.'), evidence: ev('long', X1) }]);
+  const v = validate(ws, grow, { decisions: { op1: 'accept' } });
+  assert.deepEqual([v.ops[0].status, v.budgets.map(b => b.delta), v.canLand, v.reasons], ['ok', [0], false, ['ai_net_increase:demo/references/extra.md']]);
+  const shrink = aiOf([{ ...rw(X1, '- One thing.'), evidence: ev('long', X1) }]);
+  assert.deepEqual(validate(ws, shrink, { decisions: { op1: 'accept' } }).canLand, true);
+  assert.equal(validate(ws, csOf([rw(X1, '- One thing here, and a good deal more that nobody asked for.')]), { decisions: { op1: 'accept' } }).canLand, true, 'a person may');
+});
+
+test('an AI list removes a unit only as a duplicate, as superseded, or for a broken reference — and something must remain', () => {
+  const ws = roomy();
+  const retire = e => aiOf([{ op: 'retire', target: S3, evidence: e }]);
+  for (const type of ['long', 'over_budget']) assert.deepEqual(one(ws, retire(ev(type, S3))), ['void', ['ai_bad_evidence']], type);
+  for (const type of ['similar', 'same_meaning', 'superseded']) {
+    assert.deepEqual(one(ws, retire(ev(type, S3))), ['void', ['ai_bad_evidence']], `${type}, naming only what goes`);
+    assert.deepEqual(one(ws, retire(ev(type, S3, S2))), ['ok', []], `${type}, with the unit that remains`);
+  }
+  assert.deepEqual(one(ws, retire(ev('broken_ref', S3))), ['ok', []]);
+  // a whole section: everything the evidence names goes with it
+  assert.deepEqual(one(ws, aiOf([{ op: 'retire', target: 'd.skill/steps', evidence: ev('superseded', 'd.skill/steps', S2) }])), ['void', ['ai_bad_evidence']]);
+  // a merge is a removal too
+  const m = e => aiOf([{ ...merge(S3, S2, MERGED, TABLE), evidence: e }]);
+  assert.deepEqual(one(ws, m(ev('long', S2, S3))), ['void', ['ai_bad_evidence']]);
+  assert.deepEqual(one(ws, m(ev('similar', S2, S3))), ['ok', []]);
+  // a rewrite removes nothing: being long is reason enough to shorten it
+  assert.deepEqual(one(ws, aiOf([{ ...rw(S2, '2. Brief.'), evidence: ev('long', S2) }])), ['ok', []]);
+  // from a person, a retire needs none of this
+  assert.deepEqual(one(ws, csOf([{ op: 'retire', target: S3 }])), ['ok', []]);
+});
+
+test('the evidence for an AI rename names a unit the rename changes', () => {
+  const ws = roomy();
+  const rename = e => aiOf([{ op: 'rename_term', from: 'shortcut', to: 'bypass', evidence: e }]);
+  assert.deepEqual(validate(ws, rename(ev('same_meaning', S3))).ops[0].units, [S3]);
+  assert.deepEqual(one(ws, rename(ev('same_meaning', S3))), ['ok', []]);
+  assert.deepEqual(one(ws, rename(ev('same_meaning', S2))), ['void', ['ai_bad_evidence']], 'a unit the rename never touches is no evidence');
+});

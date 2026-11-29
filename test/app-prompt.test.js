@@ -239,3 +239,14 @@ test('the signals block stays inside the size limit on the 5,000-unit workspace'
   assert.ok(out.bytes <= INPUT_LIMIT);
   assert.match(out.messages[0].content, /more groups not listed/);
 });
+
+test('review fix: AI threads are told the description is off limits and what removal needs', () => {
+  const ws = demo();
+  for (const kind of ['tidy', 'candidate']) {
+    const text = instructions(ws, 'full', kind);
+    assert.match(text, /Never change a skill's description/);
+    assert.match(text, /"retire" or "merge" must have evidence of type "similar", "same_meaning" or "superseded" that also names a unit that stays, or "broken_ref"/);
+    assert.match(text, /no file may end up with more words/);
+  }
+  assert.doesNotMatch(instructions(ws, 'full', 'suggestion'), /Never change a skill's description/);
+});

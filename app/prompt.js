@@ -101,10 +101,10 @@ The skill text is too large to include. Below is its outline only. Before propos
   const ownRules = own ? `
 Because nobody asked for this change, stricter rules apply, and the page enforces each of them:
 A. Only "merge", "rewrite", "retire", "move" and "rename_term". Never "add": new content comes only from the owner.
-B. Never touch a PROTECTED or GUARDED unit, and never loosen a requirement.
-C. The list as a whole must not make any budget group larger. A rewrite must not be longer than what it replaces.
+B. Never touch a PROTECTED or GUARDED unit, and never loosen a requirement. Never change a skill's description (the frontmatter): it decides when the skill is used.
+C. The list as a whole must not make any budget group larger, and no file may end up with more words than it has now. A rewrite must not be longer than what it replaces.
 D. Every op carries "evidence": {"type": "similar" | "same_meaning" | "superseded" | "broken_ref" | "long" | "over_budget", "units": ["<every unit the op edits or removes, and the units that justify it>"]}.
-E. Remove a unit only when another unit already says the same thing (name that unit in the evidence) or a later rule supersedes it (name the later rule). "Probably unused" is not a reason.
+E. Remove a unit only when another unit already says the same thing (name that unit in the evidence) or a later rule supersedes it (name the later rule). "Probably unused" is not a reason. The page checks this: a "retire" or "merge" must have evidence of type "similar", "same_meaning" or "superseded" that also names a unit that stays, or "broken_ref". "long" and "over_budget" justify a shorter rewrite, never a removal. The evidence of a "rename_term" names a unit the rename changes.
 F. Change wording only where it removes repetition or fixes a broken reference. Do not restyle.
 ` : '';
   const asides = own ? '' : `

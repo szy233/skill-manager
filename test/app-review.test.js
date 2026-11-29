@@ -5,6 +5,7 @@ import { stampChangeSet } from '../core/validate.js';
 import { applyChangeSet } from '../core/apply.js';
 import { openWorkspace } from '../core/workspace.js';
 import { demo } from './helpers/sessions.js';
+import { T } from '../app/text.js';
 import { csOf, rw, aiOf, add, merge, row, ev } from './helpers/cs.js';
 
 const rt = target => ({ op: 'retire', target });
@@ -205,4 +206,16 @@ test('an AI list that would grow a group says so; a human list over its cap name
   const h = review({ ...tight, changeSets: [big] }, big, { op1: 'accept' });
   assert.equal(h.overs.length, 1);
   assert.deepEqual([h.overs[0].label, h.overs[0].over > 0], ['SKILL.md', true]);
+});
+
+test('review fix: the blocker for a file outside every group names the file, and the description rule has words', () => {
+  const ws0 = demo();
+  const files = new Map(ws0.files).set('demo/references/extra.md', '# Extra\n\n- One thing here.\n');
+  const ws = openWorkspace({ files, config: ws0.config, today: '2026-01-01' });
+  const cs = aiOf([{ ...rw('d.extra#1', '- One thing here, and a good deal more besides.'), evidence: ev('long', 'd.extra#1') }]);
+  const r = review(ws, cs, { op1: 'accept' });
+  assert.deepEqual([r.canLand, r.blockers], [false, [T.review.aiGrows('demo/references/extra.md')]]);
+  const d = review(ws, aiOf([{ ...rw('d.skill#description', 'Demo.'), evidence: ev('long', 'd.skill#description') }]), {});
+  assert.deepEqual([d.ops[0].status, d.ops[0].issues], ['void', [T.review.issue.ai_description()]]);
+  assert.match(T.review.issue.ai_description(), /描述/);
 });
