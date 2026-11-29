@@ -178,6 +178,17 @@ export const T = {
     long: words => `这一条有 ${words} 词，比别的长得多，可以看看能不能收紧。`,
     aside: 'Claude 在分析时顺带注意到这里。',
   },
+  cap: {
+    open: '点一下可以看或改上限。',
+    title: label => `「${label}」的体量上限`,
+    what: '上限是你给这个 skill 定的体量。超过以后，新增内容要同时删减别处才能落地。',
+    now: (now, cap) => `现在 ${now} 词，上限 ${cap} 词。`,
+    label: '新的上限（词）',
+    save: '保存上限', cancel: '取消', close: '关闭',
+    error: { not_a_number: '上限要填一个整数数字。', too_small: '上限至少是 1。', too_large: '上限最多是 1,000,000。' },
+    below: '这个上限比现在的体量小。保存以后，净增加内容的改动不能落地，除非同一批里删减得更多。',
+    governed: '这个 skill 的上限由主人在自己的规矩里定，页面不改它。',
+  },
   shape: {
     found: n => `AI 发现 ${n} 处可以整理`,
     note: '这些是代码或 Claude 顺带看到的，不是你提的。点「看看怎么改」才会调用 Claude。',

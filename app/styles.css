@@ -86,7 +86,8 @@ button.link { background: none; border: 0; padding: 0; cursor: pointer; text-dec
 .bar-budgets { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); min-width: 0; }
 .bar-actions { display: flex; gap: var(--s2); margin-left: auto; }
 
-.budget { display: inline-flex; align-items: center; gap: var(--s2); font-size: 13px; min-width: 0; }
+.budget { display: inline-flex; align-items: center; gap: var(--s2); font-size: 13px; min-width: 0; background: none; border: 0; padding: var(--s1) 0; color: inherit; font-family: inherit; cursor: pointer; text-align: left; }
+.budget:hover .budget-count { text-decoration: underline; text-underline-offset: 3px; }
 .budget-label { color: var(--ink-2); overflow-wrap: anywhere; }
 .budget-track { width: 72px; height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; flex: none; }
 .budget-fill { display: block; height: 100%; background: var(--ink); }
@@ -454,3 +455,10 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .candidate-dismiss { font-size: 13px; color: var(--ink-2); }
 .suggestion-ai { font-size: 12px; margin-right: auto; margin-left: var(--s2); }
 .history-tally { font-size: 13px; color: var(--ink-2); margin-bottom: var(--s2); }
+
+/* ---------- a budget's cap ---------- */
+.cap-now { font-variant-numeric: tabular-nums; margin-top: var(--s2); }
+.cap-form { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s4); }
+.cap-form label { font-size: 13px; color: var(--ink-2); }
+#cap-input { width: 12ch; font: inherit; font-variant-numeric: tabular-nums; padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); }
+.cap-below { font-size: 13px; color: var(--near); line-height: 1.6; }

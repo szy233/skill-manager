@@ -15,6 +15,7 @@ import { fromSignals, fromNoticed, reconcile, shown, tally } from './candidates.
 import { renderCandidates } from './shape.js';
 import { findSignals } from '../core/index.js';
 import { whereOf } from './viewmodel.js';
+import { checkCap, withCap } from './budget.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
 import { applyChangeSet, undo, validate } from '../core/index.js';
@@ -48,6 +49,7 @@ let markedFor = null;                                               // the draft
 const actions = {
   onSwitch: () => openSwitcher(),
   onTidy: () => openTidy(),
+  onBudget: key => openCap(key),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
   focus: id => state.set({ focusId: id }),
   open(id) {
@@ -315,6 +317,50 @@ function focusOnMarks(csId) {
   let at = index.get(shared[shared.length - 1]);
   if (!at.node.children.length && at.parentId) at = index.get(at.parentId);
   state.set({ skillId, focusId: at.node.id, openId: null });
+}
+
+// ---------- a budget's cap ----------
+/** Show one group's size and cap; let the person set the cap unless the skill's owner keeps it. */
+function openCap(key) {
+  const s = state.get(), b = s.ws.budgets.find(x => x.key === key);
+  if (!b) return;
+  const number = n => n.toLocaleString('en-US');
+  const head = [h('p', {}, T.cap.what), h('p', { class: 'cap-now' }, T.cap.now(number(b.now), number(b.cap)))];
+  if (s.ws.config.landing === 'export') {                            // a governed workspace is never written by the page
+    openDialog({ title: T.cap.title(b.label), content: [...head, h('p', {}, T.cap.governed),
+      h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.cap.close))] });
+    return;
+  }
+  const problem = h('p', { class: 'dialog-error', role: 'alert' });
+  const below = h('p', { class: 'cap-below', hidden: true }, T.cap.below);
+  const input = h('input', { id: 'cap-input', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: String(b.cap), 'aria-describedby': 'cap-problem' });
+  problem.id = 'cap-problem';
+  const save = h('button', { type: 'submit', class: 'solid', id: 'save-cap' }, T.cap.save);
+  const read = () => {
+    const now = (state.get().ws.budgets.find(x => x.key === key) || b).now;
+    const r = checkCap(input.value, now);
+    save.disabled = !r.ok;
+    problem.textContent = r.ok ? '' : T.cap.error[r.code];
+    below.hidden = !(r.ok && r.below);
+    return r;
+  };
+  input.addEventListener('input', read);
+  const form = h('form', { class: 'cap-form', onsubmit: e => {
+    e.preventDefault();
+    const r = read();
+    if (!r.ok) return;
+    const now = state.get();
+    if (now.ws.config.landing === 'export') return;
+    state.set({ ws: withCap(now.ws, key, r.cap) });
+    persist();
+    closeDialog();
+  } },
+    h('label', { for: 'cap-input' }, T.cap.label), input, problem, below,
+    h('div', { class: 'dialog-actions' },
+      h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.cap.cancel), save));
+  openDialog({ title: T.cap.title(b.label), content: [...head, form] });
+  read();
+  input.focus(); input.select();
 }
 
 // ---------- the skill's shape: what code finds, the strip of findings, tidy ----------

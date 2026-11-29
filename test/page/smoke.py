@@ -1180,8 +1180,57 @@ def test_candidates_and_tidy(browser):
     context.close()
 
 
+def test_budget_cap(browser):
+    grow_and_cut = {"say": "加了一条，也删了一条。", "ops": [
+        {"op": "add", "parent": "reading-notes.skill/steps#8", "why": "补充", "why_new": "现有步骤没有讲核对单位", "new_text": "9. Check units."},
+        {"op": "retire", "target": "reading-notes.skill/steps#7", "why": "抵消"}]}
+    context = new_context(browser)
+    context.add_init_script("window.__replies = " + json.dumps([{"text": grow_and_cut}], ensure_ascii=False) + ";")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.locator("#bar .budget").first.click()
+    page.wait_for_selector("#cap-input")
+    check("the dialog shows the size now and the cap", "796" in page.locator("#dialog-root .dialog").inner_text() and page.locator("#cap-input").input_value() == "876")
+    page.locator("#cap-input").fill("abc")
+    check("a cap that is not a number is refused", page.locator("#save-cap").is_disabled() and "数字" in page.locator("#dialog-root .dialog-error").inner_text())
+    page.locator("#cap-input").fill("0")
+    check("so is zero", page.locator("#save-cap").is_disabled())
+    page.locator("#cap-input").fill("700")
+    check("a cap below the current size is allowed, with what it means", page.locator("#save-cap").is_enabled() and "净增加" in page.locator("#dialog-root .cap-below").inner_text())
+    page.locator("#save-cap").click()
+    bar = page.locator("#bar .budget").first.inner_text()
+    check("the bar shows the new cap and that the skill is over it", "700" in bar and "超出" in bar, bar)
+
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op2"]')
+    page.locator('#zone-changes .op-card[data-op="op1"] .accept').click()
+    blockers = page.locator("#zone-changes .blockers").inner_text()
+    check("over the cap, an addition alone cannot land and the page names the group", page.locator("#land").is_disabled() and "reading-notes" in blockers, blockers)
+    page.locator('#zone-changes .op-card[data-op="op2"] .accept').click()
+    check("with a cut in the same group it can", page.locator("#land").is_enabled() and "落地 2 处" in page.locator("#land").inner_text())
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    page.locator("#zone-changes .history-entry .undo").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    check("undo restores the size, not the cap", "796 / 700" in page.locator("#bar .budget .budget-count").first.inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("the cap survives a reload", "700" in page.locator("#bar .budget .budget-count").first.inner_text())
+    context.close()
+
+    context = new_context(browser, example="governed.json")
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.locator("#bar .budget").first.click()
+    page.wait_for_selector("#dialog-root .dialog")
+    check("a governed skill's cap is shown, not editable", page.locator("#cap-input").count() == 0 and "主人" in page.locator("#dialog-root .dialog").inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)
