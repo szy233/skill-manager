@@ -6,7 +6,7 @@ import { demoFiles, demoConfig } from './helpers/demo.js';
 import { csOf, rw } from './helpers/cs.js';
 
 const S = 'demo/SKILL.md', L = 'demo/references/limits.md';
-const CS1 = () => csOf([rw('d.skill/steps#2', '2. Brief.'), { op: 'add', parent: 'd.skill/steps#1', new_text: '2. New second.' },
+const CS1 = () => csOf([rw('d.skill/steps#2', '2. Brief.'), { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#1', new_text: '2. New second.' },
                         { op: 'retire', target: 'd.skill/steps#3' }, rw('d.limits#1', '- Max items: 9.')], 'cs1');
 const start = () => openWorkspace({ files: demoFiles(), config: demoConfig(), today: '2026-01-01', changeSets: [CS1()] });
 const all = { op1: 'accept', op2: 'accept', op3: 'accept', op4: 'accept' };

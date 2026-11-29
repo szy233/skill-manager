@@ -28,7 +28,7 @@ test('a rewrite shows where, why, before, after and the word change', () => {
 });
 
 test('a merge shows both units before and one after', () => {
-  const { ws, cs } = withCs(roomy(), [{ op: 'merge', target: 'd.skill/steps#3', into: 'd.skill/steps#2', new_text: '2. Keep it short, no shortcuts.' }]);
+  const { ws, cs } = withCs(roomy(), [{ op: 'merge', target: 'd.skill/steps#3', into: 'd.skill/steps#2', new_text: '2. Keep it short, no shortcuts.', coverage: [{ from: 'd.skill/steps#2', said: 'keep it short', now: 'Keep it short' }, { from: 'd.skill/steps#3', said: 'not a shortcut', now: 'no shortcuts' }] }]);
   const [c] = review(ws, cs, { op1: 'accept' }).ops;
   assert.deepEqual(c.before.map(b => b.id), ['d.skill/steps#3', 'd.skill/steps#2']);
   assert.equal(c.after, '2. Keep it short, no shortcuts.');
@@ -38,7 +38,7 @@ test('a merge shows both units before and one after', () => {
 
 test('add, retire and move say where they act', () => {
   const { ws, cs } = withCs(roomy(), [
-    { op: 'add', parent: 'd.skill/steps#3', new_text: '4. One more.' },
+    { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#3', new_text: '4. One more.' },
     rt('d.skill/steps#1'),
     { op: 'move', target: 'd.skill/steps#2', parent: 'd.skill/steps#3' },
   ]);
@@ -78,7 +78,7 @@ test('accepted ops that push a full group over block landing and say which group
   const ws0 = demo();                                                 // cap 27
   const room = ws0.budgets[0].cap - ws0.budgets[0].now;
   const long = '4. ' + 'more words here '.repeat(Math.ceil((room + 6) / 3)).trim();
-  const { ws, cs } = withCs(ws0, [{ op: 'add', parent: 'd.skill/steps#3', new_text: long }, rw('d.skill/steps#2', '2. Brief.')]);
+  const { ws, cs } = withCs(ws0, [{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#3', new_text: long }, rw('d.skill/steps#2', '2. Brief.')]);
   const both = review(ws, cs, { op1: 'accept', op2: 'accept' });
   assert.equal(both.canLand, false);
   assert.ok(both.budgets[0].blocked && both.budgets[0].state === 'over' && both.budgets[0].after > both.budgets[0].cap);
@@ -126,7 +126,7 @@ test('an op written before its unit changed is counted stale', () => {
 test('impact marks parents for adds, lists every op on a node, and flags rejected ones', () => {
   const { ws, cs } = withCs(roomy(), [
     rw('d.skill/steps#2', '2. Brief.'),
-    { op: 'add', parent: 'd.skill/steps#2', new_text: '2a. And clear.' },
+    { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#2', new_text: '2a. And clear.' },
     rt('d.skill/steps#3'),
     rw('d.skill/purpose', 'x'),
   ], { check: ['d.skill/steps#1'] });
@@ -136,7 +136,7 @@ test('impact marks parents for adds, lists every op on a node, and flags rejecte
   assert.deepEqual(marks.get('d.skill/steps#1'), { kind: 'check', ops: [], rejected: false });
   assert.deepEqual(marks.get('d.limits#2'), { kind: 'check', ops: [], rejected: false }, 'ripple');
   assert.equal(marks.has('d.skill/purpose'), false);
-  const alone = withCs(roomy(), [{ op: 'add', parent: 'd.skill/steps', new_text: '4. Last.' }]);
+  const alone = withCs(roomy(), [{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps', new_text: '4. Last.' }]);
   assert.equal(impact(alone.ws, alone.cs, {}).get('d.skill/steps').kind, 'add');
 });
 

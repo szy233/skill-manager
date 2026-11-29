@@ -25,7 +25,7 @@ test('C1: protected text cannot be removed or moved through the open section aro
   const ws = nested();
   assert.deepEqual(first(validate(ws, csOf([{ op: 'retire', target: 's.skill/rules' }]))), ['held', ['protected']]);
   assert.deepEqual(first(validate(ws, csOf([{ op: 'move', target: 's.skill/rules', parent: 's.skill/other#2' }]))), ['held', ['protected']]);
-  assert.deepEqual(first(validate(ws, csOf([{ op: 'merge', target: 's.skill/rules', into: 's.skill/other#1', new_text: '- a and more' }]))), ['held', ['protected']]);
+  assert.deepEqual(first(validate(ws, csOf([{ op: 'merge', target: 's.skill/rules', into: 's.skill/other#1', new_text: '- a and more', coverage: [{ from: 's.skill/rules', said: 'a', now: 'a' }, { from: 's.skill/other#1', said: 'more', now: 'more' }] }]))), ['held', ['protected']]);
 });
 
 test('C2: a rename is judged on exactly the lines it would change', () => {
@@ -72,7 +72,7 @@ test('C4: undo goes newest first, and then leaves the registry exactly as it was
 });
 
 test('C5: only a draft lands, and it lands once', () => {
-  const a = demo({ changeSets: [csOf([{ op: 'add', parent: 'd.skill/steps#3', new_text: '4. More.' }], 'cs1')] });
+  const a = demo({ changeSets: [csOf([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#3', new_text: '4. More.' }], 'cs1')] });
   const b = landAll(a, 'cs1');
   assert.throws(() => landAll(b, 'cs1'), e => e.code === 'not_draft');
   const d = demo({ changeSets: [{ ...csOf([rw('d.skill/steps#2', '2. x')], 'cs1'), status: 'discarded' }] });
@@ -91,7 +91,7 @@ test('I1: an op written against text that has since changed is void, not applied
 });
 
 test('I2: a block never takes the ID of a retired or orphaned unit', () => {
-  const a = demo({ changeSets: [csOf([{ op: 'retire', target: 'd.skill/steps#2' }], 'cs1'), csOf([{ op: 'add', parent: 'd.skill/steps#1', new_text: 'A paragraph.' }], 'cs2')] });
+  const a = demo({ changeSets: [csOf([{ op: 'retire', target: 'd.skill/steps#2' }], 'cs1'), csOf([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#1', new_text: 'A paragraph.' }], 'cs2')] });
   const b = landAll(landAll(a, 'cs1'), 'cs2');
   assert.equal(b.byId.has('d.skill/steps#2'), false);
   assert.equal(b.byId.get('d.skill/steps#2~b').text, 'A paragraph.');
@@ -100,10 +100,10 @@ test('I2: a block never takes the ID of a retired or orphaned unit', () => {
 test('I3: new text that would swallow what follows it, or restructure a unit, is void', () => {
   const ws = demo();
   assert.deepEqual(first(validate(ws, csOf([rw('d.skill/steps#3', '3. Run:\n```')]))), ['void', ['unbalanced_fence']]);
-  assert.deepEqual(first(validate(ws, csOf([{ op: 'add', parent: 'd.skill/steps#3', new_text: '```\nopen' }]))), ['void', ['unbalanced_fence']]);
+  assert.deepEqual(first(validate(ws, csOf([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#3', new_text: '```\nopen' }]))), ['void', ['unbalanced_fence']]);
   assert.deepEqual(first(validate(ws, csOf([rw('d.skill/steps#3', '## New heading\n\n3. Third.')]))), ['void', ['structure_in_text']]);
   assert.deepEqual(first(validate(ws, csOf([rw('d.skill/steps#3', '3. Run:\n   ```\n   # a comment, not a heading\n   ```')]))), ['ok', []]);
-  assert.deepEqual(first(validate(ws, csOf([{ op: 'add', parent: 'd.skill/steps', new_text: '### Extra\n\n- one' }]))), ['ok', []]);
+  assert.deepEqual(first(validate(ws, csOf([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps', new_text: '### Extra\n\n- one' }]))), ['ok', []]);
 });
 
 test('I3: protectedDrift names protected text that differs between two workspaces', () => {
@@ -122,7 +122,7 @@ test('I4: an op that collides with itself is void and the rest of the set still 
   x = validate(ws, csOf([{ op: 'merge', target: 'd.skill/steps#2', into: 'd.skill/steps#2', new_text: '2. x' }]));
   assert.deepEqual(first(x), ['void', ['conflict']]);
   const h2 = openWorkspace({ files: new Map([['s/SKILL.md', '# S\n'], ['s/references/n.md', '## First\n\n- a\n\n## Second\n\n- b\n']]), today: 't' });
-  const r = applyOps(h2, csOf([{ op: 'add', parent: 's.n', new_text: 'A file-level note.' }, { op: 'retire', target: 's.n/first' }]).ops);
+  const r = applyOps(h2, csOf([{ op: 'add', why_new: 'nothing existing covers it', parent: 's.n', new_text: 'A file-level note.' }, { op: 'retire', target: 's.n/first' }]).ops);
   assert.equal(r.files.get('s/references/n.md'), 'A file-level note.\n\n## Second\n\n- b\n');
 });
 
@@ -148,8 +148,8 @@ test('I5 and I6: Chinese text keeps its ID when moved and edited; a deleted dupl
 
 test('I7: renaming a word in a heading keeps the section\'s ID, and a renamed rule keeps its own', () => {
   const roomy = { ...demoConfig(), budgets: [{ key: 'skill', label: 'SKILL.md', match: '^demo/SKILL\\.md$', cap: 40 }] };
-  const a = demo({ config: roomy, changeSets: [csOf([{ op: 'rename_term', from: 'Steps', to: 'Procedure' }, { op: 'add', parent: 'd.skill#1', new_text: 'More intro.' },
-                                      { op: 'rename_term', from: 'short', to: 'brief' }, { op: 'add', parent: 'd.skill/steps#1', new_text: '2. Inserted.' }], 'cs1')] });
+  const a = demo({ config: roomy, changeSets: [csOf([{ op: 'rename_term', from: 'Steps', to: 'Procedure' }, { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill#1', new_text: 'More intro.' },
+                                      { op: 'rename_term', from: 'short', to: 'brief' }, { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#1', new_text: '2. Inserted.' }], 'cs1')] });
   const b = landAll(a, 'cs1');
   assert.equal(b.byId.get('d.skill/steps').name, 'Procedure');
   assert.equal(b.byId.get('d.skill/steps#2').text, '2. Keep it brief.');

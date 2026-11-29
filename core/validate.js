@@ -28,6 +28,46 @@ function textProblem(text, allowHeadings) {
   return heading && !allowHeadings ? 'structure_in_text' : null;
 }
 
+const EVIDENCE_TYPES = ['similar', 'same_meaning', 'superseded', 'broken_ref', 'long', 'over_budget'];
+const squash = s => String(s).replace(/\s+/g, ' ').trim();
+
+/**
+ * What is wrong with a piece of evidence, or null: 'ai_no_evidence' when there is none to speak of,
+ * 'ai_bad_evidence' when its type is unknown, a unit it names does not exist, or it does not name
+ * every unit in `mustName` (the ids an op edits or removes).
+ */
+export function checkEvidence(ws, evidence, mustName = []) {
+  if (!evidence || typeof evidence !== 'object' || !Array.isArray(evidence.units) || !evidence.units.length) return 'ai_no_evidence';
+  if (!EVIDENCE_TYPES.includes(evidence.type)) return 'ai_bad_evidence';
+  const named = evidence.units.map(id => resolveId(ws, id));
+  if (named.some(n => !n)) return 'ai_bad_evidence';
+  const ids = new Set(named.map(n => n.id));
+  return mustName.every(id => ids.has(id)) ? null : 'ai_bad_evidence';
+}
+
+/**
+ * A merge must say where every point of the two units went. Returns an issue code or null:
+ * each row names one of the two units and quotes words that are in the new text; both units are
+ * accounted for, in the table or among the points deliberately dropped.
+ */
+function coverageProblem(ws, op, target, into) {
+  const table = Array.isArray(op.coverage) ? op.coverage : [], dropped = Array.isArray(op.dropped) ? op.dropped : [];
+  if (!table.length) return 'missing_coverage';
+  const text = squash(op.new_text);
+  const seen = new Set();
+  for (const r of [...table, ...dropped]) {
+    const n = resolveId(ws, r.from);
+    if (!n || (n.id !== target.id && n.id !== into.id)) return 'coverage_wrong_unit';
+    seen.add(n.id);
+  }
+  for (const r of table) {
+    if (!hasText(r.said) || !hasText(r.now)) return 'missing_coverage';
+    if (!text.includes(squash(r.now))) return 'coverage_not_in_text';
+  }
+  if (dropped.some(r => !hasText(r.said) || !hasText(r.why))) return 'missing_coverage';
+  return seen.has(target.id) && seen.has(into.id) ? null : 'missing_coverage';
+}
+
 /**
  * Record, on each op, a fingerprint of the units it names as they are now. A set stamped when it was
  * written is void later if those units have changed or if other text has moved into their place.
@@ -61,8 +101,9 @@ export function protectedDrift(before, after) {
  * Check one change set against a workspace.
  *   decisions  { [opId]: "accept" | "reject" } — when given, only accepted ops count
  *   ownerOk    ids of ops on guarded text that the owner has explicitly approved
- * Returns a Verdict: per-op status and issues, budgets before and after, invalid IDs, ripple, and
- * whether the counted ops may land.
+ * Returns a Verdict: per-op status, issues and notes ("new_unit", "loosens"), budgets before and after,
+ * invalid IDs, ripple, and whether the counted ops may land. A change set with source "ai" is held
+ * to more: no add, no protected or guarded text, no loosening, evidence on every op, no group larger.
  */
 export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   const invalid = new Set();
@@ -77,19 +118,22 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   const positions = new Set();      // node ids an earlier op inserts after
   const changed = new Set();        // node ids whose text changes or goes: what ripple looks at
 
+  const byAi = cs.source === 'ai';       // proposed on Claude's own initiative: it may only shrink or repair
   const ops = cs.ops.map(op => {
-    const out = { id: op.id, status: 'ok', issues: [], units: [] };
+    const out = { id: op.id, status: 'ok', issues: [], units: [], notes: [] };
     const stop = (status, code, detail) => { out.status = status; out.issues.push({ code, detail }); return out; };
     const isRename = op.op === 'rename_term';
 
     // 1. shape
     if (!OPS.includes(op.op)) return stop('void', 'unknown_op', `unknown op "${op.op}"`);
+    if (byAi && op.op === 'add') return stop('void', 'ai_add', 'only the owner adds new content');
     if (['rewrite', 'merge', 'add'].includes(op.op)) {
       if (!hasText(op.new_text)) return stop('void', 'missing_text', 'no new text');
       const problem = textProblem(op.new_text, op.op === 'add');
       if (problem === 'unbalanced_fence') return stop('void', problem, 'the new text opens a code fence and never closes it');
       if (problem) return stop('void', problem, 'the new text holds a heading; a unit cannot be turned into sections');
     }
+    if (op.op === 'add' && !hasText(op.why_new)) return stop('void', 'missing_reason', 'an add must say why no existing unit can take the point');
     if (isRename) {
       if (!(hasText(op.from) && hasText(op.to))) return stop('void', 'missing_text', 'a rename needs both terms');
       if (/[\r\n]/.test(op.from + op.to)) return stop('void', 'bad_term', 'a term cannot hold a line break');
@@ -135,6 +179,22 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
       return stop('void', 'conflict', 'an earlier op in this set already changes or removes this text');
     }
 
+    // 4b. a merge accounts for every point of both units
+    if (op.op === 'merge') {
+      const problem = coverageProblem(ws, op, named.target, named.into);
+      if (problem) return stop('void', problem, 'the merge does not show where each original point went');
+    }
+
+    // 4c. what Claude may propose unasked
+    if (byAi) {
+      if (scope.some(n => n.layer === 'protected' || n.guarded)) return stop('void', 'ai_protected', 'protected and guarded text is changed only at the owner\'s request');
+      if (op.loosens === true) return stop('void', 'ai_loosens', 'a requirement is loosened only at the owner\'s request');
+      const problem = checkEvidence(ws, op.evidence, isRename ? [] : touched.map(n => n.id));
+      if (problem) return stop('void', problem, 'the op must name the units that are its evidence');
+    }
+    if (op.op === 'add') out.notes.push('new_unit');
+    if (op.loosens === true) out.notes.push('loosens');
+
     // 5–6. what the owner has protected or guards
     if (scope.some(n => n.layer === 'protected')) {
       out.status = 'held';
@@ -176,6 +236,7 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
     return { key: b.key, label: b.label, cap: b.cap, before: b.now, after: after[i].now, delta, over, blocked: over && delta > 0 };
   });
   for (const b of budgets) if (b.blocked) reasons.push(`over_budget:${b.key}`);
+  if (byAi) for (const b of budgets) if (b.delta > 0) reasons.push(`ai_net_increase:${b.key}`);
 
   // ripple: units that point at changed text and that the change set never mentions
   const ripple = [];

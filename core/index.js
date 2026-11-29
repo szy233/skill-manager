@@ -6,7 +6,7 @@ export { defaultConfig, normalizeConfig, ConfigError } from './config.js';
 export { measureBudgets, walk, isUnit } from './graph.js';
 export { countWords } from './words.js';
 export { parseModelReply, normalizeChangeSet, reviveChangeSet, ReplyError, FORMAT as CHANGESET_FORMAT, OPS } from './changeset.js';
-export { validate, stampChangeSet } from './validate.js';
+export { validate, stampChangeSet, checkEvidence } from './validate.js';
 export { ApplyError } from './splice.js';
 export { applyChangeSet, undo, LandError, UndoError } from './apply.js';
 export { exportBundle, importBundle, BundleError, BUNDLE_FORMAT } from './bundle.js';

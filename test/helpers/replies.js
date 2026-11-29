@@ -8,6 +8,12 @@ export const MERGE_5_6 = {
   ops: [{
     op: 'merge', target: S6, into: S5, why: '两步都是按 limits.md 控制篇幅和引用',
     new_text: '5. Keep the note inside the length set in `references/limits.md` §1 and the quote count in §2. If it does not fit, the claim in step 2 is still too broad.',
+    coverage: [
+      { from: S5, said: '篇幅守 limits.md §1', now: 'inside the length set in `references/limits.md` §1' },
+      { from: S5, said: '放不下说明第 2 步的论断太宽', now: 'If it does not fit, the claim in step 2 is still too broad.' },
+      { from: S6, said: '引用数量守 limits.md §2', now: 'the quote count in §2' },
+    ],
+    dropped: [{ from: S6, said: '只在措辞要紧时才引用原文', why: '示例里故意不带过来的一点，用来展示「没有带过来的」' }],
   }],
   check: ['reading-notes.limits/2-quotes'],
   blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
@@ -43,7 +49,7 @@ export const INVENTED_ID = {
 export const OVER_BUDGET = {
   say: '我加了一条很长的新规则，并把第 2 步改短了。', ask: [], understanding: '补充一条规则。',
   ops: [
-    { op: 'add', parent: 'reading-notes.skill/steps#8', why: '补充', new_text: '9. ' + 'Check every number against its table and its unit before copying it. '.repeat(12).trim() },
+    { op: 'add', parent: 'reading-notes.skill/steps#8', why: '补充', why_new: '现有的步骤没有一条讲核对数字', new_text: '9. ' + 'Check every number against its table and its unit before copying it. '.repeat(12).trim() },
     { op: 'rewrite', target: 'reading-notes.skill/steps#2', why: '更短', new_text: '2. Find the one claim worth remembering.' },
   ],
   check: [], blocked: [], remaining: [], for_memory: [], confidence: 'medium', handoff: false,

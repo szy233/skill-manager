@@ -44,14 +44,23 @@ const strings = v => arr(v).filter(x => typeof x === 'string');
 const pairs = (v, key) => arr(v).filter(x => isObject(x) && typeof x[key] === 'string')
   .map(x => ({ [key]: x[key], why: typeof x.why === 'string' ? x.why : '' }));
 
+const MAX_ROWS = 200, MAX_FIELD = 2000, MAX_EVIDENCE_UNITS = 50;
+const clip = v => (typeof v === 'string' ? v.slice(0, MAX_FIELD) : '');
+/** Table rows as objects of strings: anything that is not an object is dropped, anything that is not a string is ''. */
+const rows = (list, keys) => list.filter(isObject).slice(0, MAX_ROWS).map(r => Object.fromEntries(keys.map(k => [k, clip(r[k])])));
+
 function buildOp(o, trusted) {
   const op = { id: trusted && typeof o.id === 'string' && o.id ? o.id : null, op: typeof o.op === 'string' ? o.op : '' };
   for (const k of OP_STRINGS) if (typeof o[k] === 'string') op[k] = o[k];
   op.why = typeof o.why === 'string' ? o.why : '';
-  if (Array.isArray(o.coverage)) op.coverage = o.coverage;
-  if (Array.isArray(o.dropped)) op.dropped = o.dropped;
+  // Where each point of a merged unit went, and what was deliberately not carried over.
+  if (Array.isArray(o.coverage)) op.coverage = rows(o.coverage, ['from', 'said', 'now']);
+  if (Array.isArray(o.dropped)) op.dropped = rows(o.dropped, ['from', 'said', 'why']);
   if (typeof o.loosens === 'boolean') op.loosens = o.loosens;
-  if (isObject(o.evidence)) op.evidence = o.evidence;
+  if (isObject(o.evidence)) {
+    op.evidence = { type: clip(o.evidence.type), units: strings(o.evidence.units).slice(0, MAX_EVIDENCE_UNITS).map(clip) };
+    if (typeof o.evidence.note === 'string') op.evidence.note = clip(o.evidence.note);
+  }
   if (trusted && isObject(o.seen)) {
     op.seen = {};
     for (const k of ['target', 'into', 'parent']) if (typeof o.seen[k] === 'string') op.seen[k] = o.seen[k];

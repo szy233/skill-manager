@@ -20,7 +20,7 @@ test('an invented ID voids the op and is listed, wherever it appears', () => {
 test('protected text is held, whoever asks', () => {
   assert.deepEqual(first(v([rw('d.skill/fixed', '1. Sometimes do X.')])), ['held', ['protected']]);
   assert.deepEqual(first(validate(ws, csOf([rw('d.skill/fixed', '1. Sometimes do X.')]), { ownerOk: ['op1'] })), ['held', ['protected']]);
-  assert.deepEqual(first(v([{ op: 'add', parent: 'd.skill/fixed', new_text: '2. Also never do Z.' }])), ['held', ['protected']]);
+  assert.deepEqual(first(v([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/fixed', new_text: '2. Also never do Z.' }])), ['held', ['protected']]);
   assert.deepEqual(first(v([{ op: 'rename_term', from: 'X', to: 'Y' }])), ['held', ['protected']]);
 });
 
@@ -28,12 +28,12 @@ test('guarded files wait for the owner', () => {
   assert.deepEqual(first(v([rw('d.limits#1', '- Max items: 9.')])), ['held', ['guarded']]);
   const ok = validate(ws, csOf([rw('d.limits#1', '- Max items: 9.')]), { ownerOk: ['op1'] });
   assert.deepEqual([ok.ops[0].status, ok.counted, ok.canLand], ['ok', ['op1'], true]);
-  assert.deepEqual(first(v([{ op: 'add', parent: 'd.limits#2', new_text: '- Max depth: 3.' }])), ['held', ['guarded']]);
+  assert.deepEqual(first(v([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.limits#2', new_text: '- Max depth: 3.' }])), ['held', ['guarded']]);
 });
 
 test('records, unknown ops, missing text and whole-file targets are void', () => {
   assert.deepEqual(first(v([rw('d.log#1', '- changed')])), ['void', ['record_target']]);
-  assert.deepEqual(first(v([{ op: 'add', parent: 'd.log#1', new_text: '- more' }])), ['void', ['record_target']]);
+  assert.deepEqual(first(v([{ op: 'add', why_new: 'nothing existing covers it', parent: 'd.log#1', new_text: '- more' }])), ['void', ['record_target']]);
   assert.deepEqual(first(v([{ op: 'explode', target: 'd.skill/steps#2' }])), ['void', ['unknown_op']]);
   assert.deepEqual(first(v([{ op: 'rewrite', target: 'd.skill/steps#2' }])), ['void', ['missing_text']]);
   assert.deepEqual(first(v([{ op: 'rewrite', target: 'd.skill/steps#2', new_text: '  \n ' }])), ['void', ['missing_text']]);
@@ -80,14 +80,14 @@ test('ripple lists units that point at what changed and were not mentioned', () 
 });
 
 test('ops that collide: the later one is void', () => {
-  let x = v([rw('d.skill/steps#2', 'a'), rw('d.skill/steps#2', 'b'), { op: 'retire', target: 'd.skill/steps#3' }, { op: 'add', parent: 'd.skill/steps#3', new_text: '4. x' }]);
+  let x = v([rw('d.skill/steps#2', 'a'), rw('d.skill/steps#2', 'b'), { op: 'retire', target: 'd.skill/steps#3' }, { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#3', new_text: '4. x' }]);
   assert.deepEqual(x.ops.map(o => o.status), ['ok', 'void', 'ok', 'void']);
   assert.deepEqual([x.ops[1].issues[0].code, x.ops[3].issues[0].code], ['conflict', 'conflict']);
-  x = v([{ op: 'retire', target: 'd.skill/steps' }, rw('d.skill/steps#1', 'a'), { op: 'add', parent: 'd.skill/steps#2', new_text: 'b' }]);
+  x = v([{ op: 'retire', target: 'd.skill/steps' }, rw('d.skill/steps#1', 'a'), { op: 'add', why_new: 'nothing existing covers it', parent: 'd.skill/steps#2', new_text: 'b' }]);
   assert.deepEqual(x.ops.map(o => [o.status, o.issues.map(i => i.code)]), [['ok', []], ['void', ['conflict']], ['void', ['conflict']]]);
   x = v([rw('d.skill/steps#1', 'a'), { op: 'retire', target: 'd.skill/steps' }]);
   assert.deepEqual(x.ops.map(o => o.status), ['ok', 'void']);
-  x = v([{ op: 'merge', target: 'd.skill/steps#3', into: 'd.skill/steps#2', new_text: '2. Both.' }, { op: 'move', target: 'd.skill/steps#3', parent: 'd.skill/steps#1' }]);
+  x = v([{ op: 'merge', target: 'd.skill/steps#3', into: 'd.skill/steps#2', new_text: '2. Both.', coverage: [{ from: 'd.skill/steps#2', said: 'short', now: 'Both' }, { from: 'd.skill/steps#3', said: 'third', now: 'Both' }] }, { op: 'move', target: 'd.skill/steps#3', parent: 'd.skill/steps#1' }]);
   assert.deepEqual(x.ops.map(o => o.status), ['ok', 'void']);
 });
 
