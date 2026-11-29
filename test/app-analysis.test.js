@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runTurn, ERROR_CODES } from '../app/analysis.js';
+import { newThread, addUserTurn, decide, draftOf, threadStatus } from '../app/threads.js';
+import { importBundle } from '../core/bundle.js';
+import { validate } from '../core/validate.js';
+import { fakeSample } from './helpers/fake-sample.js';
+import { bigWorkspace } from './helpers/big.js';
+import { MERGE_5_6, ASK_HOW_MANY, LIMIT_150, INVENTED_ID, asText } from './helpers/replies.js';
+
+const example = () => importBundle(readFileSync(new URL('../app/example.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
+const S = { id: 's1', text: '把第 5 步和第 6 步合成一步', at: 'T0' };
+let clock = 0;
+const now = () => `2026-01-01T00:00:${String(++clock).padStart(2, '0')}Z`;
+const turn = (sample, ws, thread, extra = {}) => runTurn({ sample, ws, thread, now, ...extra });
+
+test('a good reply becomes a stamped draft in the workspace', async () => {
+  const ws0 = example(), sample = fakeSample([{ text: asText(MERGE_5_6) }]);
+  const progress = [];
+  const r = await turn(sample, ws0, newThread(S), { onProgress: p => progress.push(p.chars) });
+  assert.equal(r.outcome, 'draft');
+  assert.equal(r.base, ws0);
+  assert.equal(ws0.changeSets.length, 0, 'the workspace given is not touched');
+  const cs = draftOf(r.thread, r.ws);
+  assert.deepEqual([cs.id, cs.status, cs.source, cs.suggestion, cs.ops.length], ['cs-ts1-1', 'draft', 'human', S.text, 1]);
+  assert.ok(cs.ops[0].seen.target && cs.ops[0].seen.into, 'stamped');
+  assert.equal(validate(r.ws, cs).ops[0].status, 'ok');
+  const last = r.thread.turns.at(-1);
+  assert.deepEqual([last.role, last.text, last.csId, last.mode], ['assistant', MERGE_5_6.say, 'cs-ts1-1', 'full']);
+  assert.ok(typeof last.ms === 'number' && progress.length === 1);
+  assert.deepEqual([sample.seen.length, sample.seen[0].opts.modelTier, sample.seen[0].opts.cache, sample.seen[0].opts.tools], [1, 'default', false, undefined]);
+  assert.equal(threadStatus(r.thread, r.ws), 'draft');
+});
+
+test('prose and a code fence around the JSON do not matter', async () => {
+  const text = '好的，下面是改动：\n```json\n' + asText(MERGE_5_6) + '\n```\n希望有帮助 {不是 JSON}';
+  const r = await turn(fakeSample([{ text }]), example(), newThread(S));
+  assert.equal(r.outcome, 'draft');
+});
+
+test('a reply that is not JSON gets one repair round, then is reported', async () => {
+  const fixed = fakeSample([{ text: '抱歉，我想了想……' }, { text: asText(MERGE_5_6) }]);
+  const ok = await turn(fixed, example(), newThread(S));
+  assert.equal(ok.outcome, 'draft');
+  assert.equal(fixed.seen.length, 2);
+  const again = fixed.seen[1].input;
+  assert.deepEqual(again.slice(-2).map(m => m.role), ['assistant', 'user']);
+  assert.match(again.at(-1).content, /ONE JSON object/);
+
+  const ws = example(), broken = fakeSample([{ text: 'no' }, { text: 'still no' }, { text: asText(MERGE_5_6) }]);
+  const bad = await turn(broken, ws, newThread(S));
+  assert.deepEqual([bad.outcome, bad.thread.turns.at(-1).error, broken.seen.length], ['error', 'bad_reply', 2]);
+  assert.equal(bad.ws, ws);
+});
+
+test('a question without ops keeps the earlier draft', async () => {
+  const first = await turn(fakeSample([{ text: asText(MERGE_5_6) }]), example(), newThread(S));
+  const asked = await turn(fakeSample([{ text: asText(ASK_HOW_MANY) }]), first.ws, addUserTurn(first.thread, '顺便把上限改成 150 词', 'T'));
+  assert.equal(asked.outcome, 'asking');
+  assert.equal(asked.ws, first.ws);
+  assert.equal(asked.thread.csId, 'cs-ts1-1');
+  assert.deepEqual(asked.thread.turns.at(-1).ask, ASK_HOW_MANY.ask);
+  const fresh = await turn(fakeSample([{ text: asText(ASK_HOW_MANY) }]), example(), newThread(S));
+  assert.equal(threadStatus(fresh.thread, fresh.ws), 'asking');
+});
+
+test('invented ids arrive as void ops, not as an error', async () => {
+  const r = await turn(fakeSample([{ text: asText(INVENTED_ID) }]), example(), newThread(S));
+  assert.equal(r.outcome, 'draft');
+  const v = validate(r.ws, draftOf(r.thread, r.ws));
+  assert.deepEqual([v.ops.map(o => o.status), v.invalidIds], [['ok', 'void'], ['reading-notes.skill/purpose']]);
+});
+
+test('wrong types, 300 ops and a 200 KB new_text do not throw', async () => {
+  const many = { say: 7, ask: 'x', ops: Array.from({ length: 300 }, (_, i) => ({ op: 'rewrite', target: 'reading-notes.skill/steps#1', new_text: 'v' + i })), check: 'nope', blocked: [3], for_memory: {} };
+  const r = await turn(fakeSample([{ text: asText(many) }]), example(), newThread(S));
+  assert.equal(r.outcome, 'draft');
+  assert.equal(draftOf(r.thread, r.ws).ops.length, 60);
+  assert.deepEqual(r.thread.turns.at(-1).dropped, { extra: 240, long: 0 });
+  assert.deepEqual([r.thread.turns.at(-1).text, r.thread.turns.at(-1).ask], ['', []]);
+
+  const huge = { ops: [{ op: 'rewrite', target: 'reading-notes.skill/steps#1', new_text: 'x '.repeat(100000) }, MERGE_5_6.ops[0]], say: 's'.repeat(9000), ask: Array(9).fill('q'.repeat(5000)) };
+  const h = await turn(fakeSample([{ text: asText(huge) }]), example(), newThread(S));
+  assert.equal(draftOf(h.thread, h.ws).ops.length, 1);
+  assert.deepEqual(h.thread.turns.at(-1).dropped, { extra: 0, long: 1 });
+  assert.ok(h.thread.turns.at(-1).text.length <= 2000 && h.thread.turns.at(-1).ask.length === 5 && h.thread.turns.at(-1).ask[0].length <= 2000);
+
+  for (const text of ['[]', 'null', '"text"', '{"ops": "all of them"}', '{}']) {
+    const odd = await turn(fakeSample([{ text }, { text }]), example(), newThread(S));
+    assert.ok(['nothing', 'error'].includes(odd.outcome), text);
+  }
+});
+
+test('each platform error becomes its own turn and leaves the workspace alone', async () => {
+  const cases = { not_granted: 'not_granted', rate_limited: 'rate_limited', refused: 'refused', prompt_too_large: 'too_large', session_expired: 'session_expired', sampling_disabled: 'no_sample', something_new: 'failed' };
+  for (const [code, expected] of Object.entries(cases)) {
+    const ws = example();
+    const r = await turn(fakeSample([{ error: { code, message: 'x', text: asText(MERGE_5_6) } }]), ws, newThread(S));
+    assert.deepEqual([r.outcome, r.thread.turns.at(-1).error, r.ws === ws], ['error', expected, true], code);
+    assert.ok(ERROR_CODES.includes(expected));
+  }
+  const none = await turn(null, example(), newThread(S));
+  assert.equal(none.thread.turns.at(-1).error, 'no_sample');
+  const thrown = await turn(async () => { throw new TypeError('boom'); }, example(), newThread(S));
+  assert.equal(thrown.thread.turns.at(-1).error, 'failed');
+});
+
+test('stop cancels and keeps the question', async () => {
+  const stop = new AbortController();
+  const pending = turn(fakeSample([{ hang: true }]), example(), newThread(S), { signal: stop.signal });
+  stop.abort();
+  const r = await pending;
+  assert.deepEqual([r.outcome, r.thread.turns.at(-1).error, r.thread.turns[0].text], ['error', 'cancelled', S.text]);
+});
+
+test('a second turn sends the first draft and its checks', async () => {
+  const first = await turn(fakeSample([{ text: asText(INVENTED_ID) }]), example(), newThread(S));
+  const sample = fakeSample([{ text: asText(MERGE_5_6) }]);
+  const thread = decide(addUserTurn(first.thread, '第二处不要', 'T'), 'op1', 'accept');
+  const second = await turn(sample, first.ws, thread);
+  const sent = sample.seen[0].input;
+  assert.deepEqual(sent.map(m => m.role), ['user', 'assistant', 'user']);
+  assert.match(sent[2].content, /CURRENT CHANGE LIST/);
+  assert.match(sent[2].content, /void: unknown_id/);
+  assert.match(sent[2].content, /op1: accepted/);
+  assert.equal(second.thread.csId, 'cs-ts1-2');
+  assert.deepEqual(second.ws.changeSets.map(c => c.id), ['cs-ts1-2'], 'the first draft is gone');
+});
+
+test('unchanged ops keep their decisions across a revision', async () => {
+  const first = await turn(fakeSample([{ text: asText(INVENTED_ID) }]), example(), newThread(S));
+  const revised = { ...INVENTED_ID, ops: [MERGE_5_6.ops[0], INVENTED_ID.ops[0]] };
+  const second = await turn(fakeSample([{ text: asText(revised) }]), first.ws, decide(addUserTurn(first.thread, '再加一处合并', 'T'), 'op1', 'accept'));
+  assert.deepEqual(second.thread.decisions, { op2: 'accept' });
+});
+
+test('catalogue mode offers the two tools and counts lookups', async () => {
+  const ws = bigWorkspace();
+  const reply = { say: 'ok', ops: [{ op: 'rewrite', target: 'big.skill/section-3#2', why: 'w', new_text: '2. Rule 3.2, shorter.' }] };
+  const sample = fakeSample([{ calls: [{ name: 'search', input: { query: 'Rule 3.2' } }, { name: 'read_unit', input: { id: 'big.skill/section-3#2' } }], text: asText(reply) }]);
+  const r = await turn(sample, ws, newThread({ id: 's2', text: 'shorten rule 3.2', at: 'T' }));
+  assert.equal(r.outcome, 'draft');
+  assert.equal(r.thread.turns.at(-1).mode, 'catalogue');
+  assert.deepEqual(sample.seen[0].opts.tools.map(t => t.name), ['read_unit', 'search']);
+  assert.ok(Array.isArray(sample.toolResults[0]) && /Rule 3\.2 says/.test(sample.toolResults[1]));
+  assert.equal(validate(r.ws, draftOf(r.thread, r.ws)).ops[0].status, 'ok');
+});
+
+test('a suggestion too long to send is refused before any call', async () => {
+  const sample = fakeSample([{ text: asText(MERGE_5_6) }]);
+  const r = await turn(sample, example(), newThread({ ...S, text: 'x'.repeat(300000) }));
+  assert.deepEqual([r.thread.turns.at(-1).error, sample.seen.length], ['too_large', 0]);
+});
