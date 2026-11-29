@@ -19,6 +19,12 @@ const sizeOf = n => (isUnit(n) ? n.words || 0 : wordsBelow(n));
 const place = (ws, n) => [...crumbsOf(ws, n), ...(n.kind === 'section' ? [{ id: n.id, name: n.name }] : [])];
 const named = (ws, n) => ({ id: n.id, name: n.name, where: whereOf(ws, n) });
 const messageFor = issue => (T.review.issue[issue.code] || T.review.issue.other)(issue.detail);
+/**
+ * An id that carried a stamp existed when the op was written. If it no longer resolves, another
+ * landing removed the unit: the op is stale, not invented.
+ */
+const goneSince = (ws, op) => ['target', 'into', 'parent'].filter(k => op.seen && typeof op.seen[k] === 'string' && typeof op[k] === 'string' && !resolveId(ws, op[k])).map(k => op[k]);
+const isStale = (ws, op, found) => found.issues.some(x => x.code === 'stale_target') || (found.issues.some(x => x.code === 'unknown_id') && goneSince(ws, op).length > 0);
 
 function cardFor(ws, op, found, decisions) {
   const node = key => resolveId(ws, op[key]);
@@ -26,7 +32,8 @@ function cardFor(ws, op, found, decisions) {
   const card = {
     id: op.id, op: op.op, kindLabel: T.ops[op.op] || op.op, where: [], why: op.why || '',
     before: [], after: typeof op.new_text === 'string' && ['rewrite', 'merge', 'add'].includes(op.op) ? op.new_text : null,
-    delta: null, status: found.status, message: found.issues.length ? messageFor(found.issues[0]) : '',
+    delta: null, status: found.status,
+    message: !found.issues.length ? '' : isStale(ws, op, found) ? T.review.issue.stale_target() : messageFor(found.issues[0]),
     decision: found.status === 'ok' ? decisions[op.id] || null : null, units: found.units,
   };
   const dead = found.status === 'void';
@@ -66,13 +73,13 @@ export function review(ws, cs, decisions = {}) {
       return { label: b.label, before: b.before, after: b.after, cap: b.cap, delta: b.delta, blocked: b.blocked, state: ratio > 1 ? 'over' : ratio >= 0.95 ? 'near' : 'ok' };
     }),
     ripple,
-    invalid: base.invalidIds,
+    invalid: base.invalidIds.filter(id => !cs.ops.some(op => goneSince(ws, op).includes(id))),
     check: cs.check.map(id => resolveId(ws, id)).filter(Boolean).map(n => named(ws, n)),
     blocked: cs.blocked.map(b => { const n = resolveId(ws, b.target); return n ? { id: n.id, where: whereOf(ws, n) || n.name, why: b.why } : { id: null, where: b.target, why: b.why }; }),
     remaining: cs.remaining,
     memory: cs.for_memory.map(m => ({ text: m.text, why: m.why })),
     handoff: cs.handoff, confidence: cs.confidence,
-    stale: base.ops.filter(o => o.issues.some(x => x.code === 'stale_target')).length,
+    stale: cs.ops.filter((op, i) => isStale(ws, op, base.ops[i])).length,
     accepted: live.counted.length, canLand: live.canLand, blockers,
   };
 }

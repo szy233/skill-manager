@@ -19,9 +19,10 @@ export function addAssistantTurn(thread, turn) {
 }
 
 const OP_FIELDS = ['op', 'target', 'into', 'parent', 'from', 'to', 'new_text'];
-const opKey = op => JSON.stringify(OP_FIELDS.map(k => op[k] ?? null));
+// The stamps are part of what an op is: the same words about a unit that has changed since are a new op.
+const opKey = op => JSON.stringify([...OP_FIELDS.map(k => op[k] ?? null), op.seen ?? null]);
 
-/** Decisions for a revised list: an op that is word for word the op it was keeps its decision. */
+/** Decisions for a revised list: an op that is word for word the op it was, on text that has not changed, keeps its decision. */
 export function carryDecisions(prevCs, prevDecisions, nextCs) {
   if (!prevCs) return {};
   const decided = new Map(prevCs.ops.filter(o => prevDecisions[o.id]).map(o => [opKey(o), prevDecisions[o.id]]));
@@ -57,10 +58,14 @@ export function withDraft(ws, thread, cs) {
 
 export const draftOf = (thread, ws) => (thread.csId ? ws.changeSets.find(c => c.id === thread.csId && c.status === 'draft') || null : null);
 
-/** "new" | "asking" | "draft" | "landed" | "exported" | "dropped" */
+/**
+ * "new" | "asking" | "draft" | "landed" | "exported" | "dropped".
+ * "exported" is a label, not an end: the list stays open, can be exported again, and a revised list is a draft again.
+ */
 export function threadStatus(thread, ws) {
   if (thread.state !== 'open') return thread.state;
-  if (draftOf(thread, ws)) return 'draft';
+  const draft = draftOf(thread, ws);
+  if (draft) return thread.exported === draft.id ? 'exported' : 'draft';
   const last = [...thread.turns].reverse().find(t => t.role === 'assistant' && !t.error);
   return last && last.ask && last.ask.length ? 'asking' : 'new';
 }

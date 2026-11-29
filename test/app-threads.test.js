@@ -4,6 +4,7 @@ import { newThread, addUserTurn, addAssistantTurn, carryDecisions, decide, accep
 import { toDocs, fromDocs } from '../app/storage.js';
 import { stampChangeSet, validate } from '../core/validate.js';
 import { demo } from './helpers/sessions.js';
+import { openWorkspace } from '../core/workspace.js';
 import { csOf, rw } from './helpers/cs.js';
 
 const rt = target => ({ op: 'retire', target });
@@ -100,4 +101,26 @@ test('a thread with 40 turns of 2,000 characters is stored in parts and read bac
   assert.ok([...docs.keys()].filter(k => k.startsWith('ws.t.')).length > 1);
   for (const d of docs.values()) assert.ok(new TextEncoder().encode(JSON.stringify(d)).length <= 200 * 1024);
   assert.deepEqual(fromDocs(docs, { today: '2026-01-01' }).threads, [t]);
+});
+
+test('a decision is not carried to an op whose unit has changed since it was made', () => {
+  const ws0 = demo();
+  const before = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Brief.')], 'a1'));
+  const changed = openWorkspace({ ...ws0, files: new Map([...ws0.files, ['demo/SKILL.md', ws0.files.get('demo/SKILL.md').replace('2. Keep it short.', '2. Keep it very short.')]]) });
+  const after = stampChangeSet(changed, csOf([rw('d.skill/steps#2', '2. Brief.')], 'a2'));
+  assert.notEqual(before.ops[0].seen.target, after.ops[0].seen.target);
+  assert.deepEqual(carryDecisions(before, { op1: 'accept' }, after), {});
+  const same = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Brief.')], 'a3'));
+  assert.deepEqual(carryDecisions(before, { op1: 'accept' }, same), { op1: 'accept' });
+});
+
+test('a list that was exported reads as exported until a new list replaces it', () => {
+  const ws0 = demo();
+  let t = newThread(SUGGESTION);
+  const cs = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Brief.')], 'cs-ts1abc-1'));
+  const ws = withDraft(ws0, t, cs);
+  t = { ...addAssistantTurn(t, { text: 'x', at: 'T', csId: cs.id }), exported: cs.id };
+  assert.equal(threadStatus(t, ws), 'exported');
+  const next = stampChangeSet(ws, csOf([rw('d.skill/steps#2', '2. Short.')], 'cs-ts1abc-2'));
+  assert.equal(threadStatus(addAssistantTurn(t, { text: 'y', at: 'T', csId: next.id }), withDraft(ws, t, next)), 'draft');
 });

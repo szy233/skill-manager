@@ -6,7 +6,7 @@ import { stampChangeSet } from '../core/validate.js';
 import { buildInput, tools, INPUT_LIMIT, PromptError } from './prompt.js';
 import { addAssistantTurn, carryDecisions, draftOf, withDraft, nextChangeSetId } from './threads.js';
 
-export const ERROR_CODES = ['no_sample', 'not_granted', 'rate_limited', 'too_large', 'bad_reply', 'refused', 'cancelled', 'session_expired', 'failed'];
+export const ERROR_CODES = ['no_sample', 'not_granted', 'rate_limited', 'too_large', 'bad_reply', 'truncated', 'refused', 'cancelled', 'session_expired', 'failed'];
 export const MAX_OPS = 60;
 const MAX_OP_TEXT = 60000;     // characters; an op whose new text is longer is not a unit edit
 const MAX_SAID = 2000, MAX_QUESTIONS = 5, REPAIR_QUOTE = 4000;
@@ -20,6 +20,30 @@ const PLATFORM = {
 const codeOf = (e, signal) => (signal && signal.aborted ? 'cancelled' : PLATFORM[e && e.code] || 'failed');
 const clip = v => (typeof v === 'string' ? v.slice(0, MAX_SAID) : '');
 const bytes = text => new TextEncoder().encode(text).length;
+
+/**
+ * The reply as an object, or null. parseModelReply takes the first JSON object it can read, which
+ * for a cut-off or slightly broken reply is one of the ops inside it; a reply is only what has a
+ * reply's fields.
+ */
+function readReply(text) {
+  let found;
+  try { found = parseModelReply(text); } catch { return null; }
+  const isReply = found && typeof found === 'object' && !Array.isArray(found)
+    && (Array.isArray(found.ops) || typeof found.say === 'string' || Array.isArray(found.ask) || typeof found.understanding === 'string');
+  return isReply ? found : null;
+}
+
+/** `promise`, or a rejection as soon as the signal aborts: stopping must not wait for the platform. */
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  const cancelled = { code: 'cancelled', message: 'stopped' };
+  if (signal.aborted) return Promise.reject(cancelled);
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(cancelled), { once: true });
+    Promise.resolve(promise).then(resolve, reject);
+  });
+}
 
 /**
  * Run the thread's next turn. The thread's last turn is the person's.
@@ -37,18 +61,25 @@ export async function runTurn({ sample, ws, thread, now = () => new Date().toISO
   if (input.mode === 'catalogue') opts.tools = tools(ws);
 
   const started = Date.now();
+  const ask = async messages => {
+    const answer = await untilAborted(sample(messages, opts), signal);
+    if (signal && signal.aborted) throw { code: 'cancelled', message: 'stopped' };
+    return answer || {};
+  };
   let reply;
   try {
-    const { text } = await sample(input.messages, opts);
-    try { reply = parseModelReply(text); }
-    catch {
-      const quote = String(text || '').slice(0, REPAIR_QUOTE);
+    const first = await ask(input.messages);
+    if (first.truncated === true) return fail('truncated');
+    reply = readReply(first.text);
+    if (!reply) {
+      const quote = String(first.text || '').slice(0, REPAIR_QUOTE);
       if (input.bytes + bytes(quote) + bytes(REPAIR) > INPUT_LIMIT) return fail('bad_reply');
-      const again = await sample([...input.messages, { role: 'assistant', content: quote || '(nothing)' }, { role: 'user', content: REPAIR }], opts);
-      try { reply = parseModelReply(again.text); } catch { return fail('bad_reply'); }
+      const again = await ask([...input.messages, { role: 'assistant', content: quote.trim() || '(nothing)' }, { role: 'user', content: REPAIR }]);
+      if (again.truncated === true) return fail('truncated');
+      reply = readReply(again.text);
+      if (!reply) return fail('bad_reply');
     }
   } catch (e) { return fail(codeOf(e, signal)); }
-  if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) reply = {};
 
   // What cannot be a unit edit is set aside and counted, never cut to fit.
   const offered = Array.isArray(reply.ops) ? reply.ops : [];

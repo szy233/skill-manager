@@ -417,3 +417,6 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 #map .mark-retire text.label { text-decoration: line-through; }
 .op-card.flash { animation: card-flash 1.2s ease-out; }
 @keyframes card-flash { from { box-shadow: 0 0 0 3px var(--mark); } to { box-shadow: 0 0 0 3px transparent; } }
+
+.talk-busy { font-size: 13px; color: var(--ink-2); margin-top: var(--s2); }
+.talk-followup > #analyse { margin-bottom: var(--s2); }

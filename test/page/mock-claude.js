@@ -62,9 +62,11 @@
     const step = (window.__replies || []).shift() || { error: { code: 'failed', message: 'mock: no reply scripted' } };
     const cancelled = { code: 'cancelled', message: 'mock: aborted' };
     const aborted = new Promise((_, reject) => { if (opts.signal) opts.signal.addEventListener('abort', () => reject(cancelled)); });
+    aborted.catch(() => {});                                   // not every step waits on it
     if (opts.signal && opts.signal.aborted) throw cancelled;
     if (step.hang) return aborted;
-    if (step.delayMs) await Promise.race([new Promise(r => setTimeout(r, step.delayMs)), aborted]);
+    // ignoreAbort: a platform that does not reject when the page aborts, and answers anyway
+    if (step.delayMs) await (step.ignoreAbort ? new Promise(r => setTimeout(r, step.delayMs)) : Promise.race([new Promise(r => setTimeout(r, step.delayMs)), aborted]));
     if (step.error) throw step.error;
     const text = typeof step.text === 'string' ? step.text : JSON.stringify(step.text);
     if (opts.onText) opts.onText({ text, delta: text });

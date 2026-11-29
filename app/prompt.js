@@ -158,7 +158,7 @@ function assemble(head, thread, list) {
   const turns = thread.turns.filter(t => !t.error);
   const first = turns[0];
   const messages = [{ role: 'user', content: `${head}\n\n<suggestion>\n${seal(first.text, 'suggestion')}\n</suggestion>` }];
-  for (const t of turns.slice(1)) messages.push({ role: t.role, content: t.role === 'assistant' ? sayOf(t) : t.text });
+  for (const t of turns.slice(1)) messages.push({ role: t.role, content: t.role === 'assistant' ? sayOf(t) || '(I proposed a change list without a note.)' : t.text });
   if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: 'Continue: reply with the complete revised list.' });
   if (list) messages[messages.length - 1] = { role: 'user', content: messages[messages.length - 1].content + '\n\n' + list };
   return merged(messages);
@@ -230,7 +230,8 @@ export function tools(ws) {
       inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Two or more characters to look for.' } }, required: ['query'] },
       execute: async input => {
         spend();
-        return searchWorkspace(ws, String((input && input.query) ?? '')).slice(0, 12).map(h => ({ id: h.id, where: h.where, snippet: h.snippet }));
+        const editable = h => { const n = ws.byId.get(h.id); return n && n.layer !== 'record'; };     // records go by name only, here too
+        return searchWorkspace(ws, String((input && input.query) ?? '')).filter(editable).slice(0, 12).map(h => ({ id: h.id, where: h.where, snippet: h.snippet }));
       },
     },
   ];

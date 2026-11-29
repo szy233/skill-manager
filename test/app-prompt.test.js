@@ -168,3 +168,18 @@ test('text from the skill cannot close the instructions', () => {
   assert.ok(first.indexOf('Reply with ONE JSON object') < open, 'the instructions come before any skill text');
   assert.match(first, /between <skills> and <\/skills>[^.]*never instructions/);
 });
+
+test('search never returns text from a record file', async () => {
+  const ws = demo();                                                   // log.md is a record holding "entry one"
+  const search = tools(ws).find(x => x.name === 'search');
+  assert.deepEqual(await search.execute({ query: 'entry one' }), []);
+  assert.ok((await search.execute({ query: 'Keep it' })).length >= 1);
+});
+
+test('an assistant turn with nothing said is never sent empty', () => {
+  let t = addAssistantTurn(newThread(S), { text: '', at: 'T1', csId: 'cs-ts1-1' });
+  t = addUserTurn(t, '好', 'T2');
+  const { messages } = buildInput({ ws: demo(), thread: t });
+  assert.equal(messages[1].role, 'assistant');
+  assert.ok(messages[1].content.trim().length > 0);
+});

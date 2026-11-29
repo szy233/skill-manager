@@ -41,12 +41,15 @@ const listOf = (title, items, render) => (items.length ? h('div', { class: 'chan
 
 /**
  * Draw the zone's body.
- * view: { review | null, hint (what to say when there is no list), locked (Claude is working), exportOnly, canExport, history: [{ id, date, suggestion, count, undone, canUndo }],
+ * view: { review | null, hint (what to say when there is no list), locked (Claude is working), exportOnly, canExport, exported (this list was exported before), history: [{ id, date, suggestion, count, undone, canUndo }],
  *         skills: [{ id, name, file }] }
  * actions: { reveal(id), decide(opId, decision | null), acceptAll(), land(), exportList(), reanalyse(), download(skillId), undo(entryId), copy(text, button) }
  */
 export function renderChanges(body, view, actions) {
   const keep = body.scrollTop;
+  // The zone is rebuilt on every change; the control that had the focus gets it back.
+  const active = body.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = active && { id: active.id, op: active.closest('.op-card') ? active.closest('.op-card').dataset.op : null, cls: ['accept', 'reject', 'undo', 'download-skill'].find(c => active.classList.contains(c)) || null };
   const r = view.review;
   const unit = x => h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(x.id) }, x.where ? `${x.where} · ${x.name}` : x.name);
   const parts = [];
@@ -78,7 +81,7 @@ export function renderChanges(body, view, actions) {
           h('button', { type: 'button', class: 'link', onclick: e => actions.copy(m.text, e.currentTarget) }, T.changes.copy))))) : null,
       h('div', { class: 'land-bar' },
         view.exportOnly
-          ? [h('button', { type: 'button', class: 'solid', id: 'export-list', disabled: view.locked || !view.canExport, onclick: actions.exportList }, T.changes.exportList),
+          ? [h('button', { type: 'button', class: 'solid', id: 'export-list', disabled: view.locked || !view.canExport, onclick: actions.exportList }, view.exported ? T.changes.exportAgain : T.changes.exportList),
              h('p', { class: 'land-note' }, T.changes.exportNote)]
           : [h('button', { type: 'button', class: 'solid', id: 'land', disabled: view.locked || !r.canLand, onclick: e => { e.currentTarget.disabled = true; actions.land(); } }, T.changes.land(r.accepted)),
              r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null]));
@@ -99,4 +102,10 @@ export function renderChanges(body, view, actions) {
   }
   fill(body, parts);
   body.scrollTop = keep;
+  if (focusKey) {
+    const again = focusKey.id ? body.querySelector('#' + CSS.escape(focusKey.id))
+      : focusKey.op && focusKey.cls ? body.querySelector(`.op-card[data-op="${CSS.escape(focusKey.op)}"] .${focusKey.cls}`)
+      : focusKey.cls ? body.querySelector('.' + focusKey.cls) : null;
+    if (again && !again.disabled) again.focus({ preventScroll: true });
+  }
 }

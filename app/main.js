@@ -123,21 +123,32 @@ const composer = createComposer(composerRoot, {
 });
 composer.render([]);
 
-let sample = null, abortTurn = null;
-/** Ask Claude for the open thread's next turn. `text`, when given, is what the person just wrote. */
-async function analyse(text) {
+let sample = null, abortTurn = null, currentRun = null;
+/**
+ * Ask Claude for the open thread's next turn. `text`, when given, is what the person just wrote.
+ * Returns false at once when nothing was sent (another turn is running, or Claude cannot be called).
+ */
+function analyse(text) {
   const s = state.get();
-  let thread = threadOf(s, s.threadId);
-  if (!thread || s.running || thread.state !== 'open' || !sample) return;
+  const thread = threadOf(s, s.threadId);
+  if (!thread || s.running || thread.state !== 'open' || !sample) return false;
+  runAnalysis(s, thread, text);
+  return true;
+}
+async function runAnalysis(s, thread, text) {
   const at = new Date().toISOString();
   const lastSaid = [...thread.turns].reverse().find(t => !t.error);
   if (text) thread = addUserTurn(thread, text, at);
   else if (lastSaid && lastSaid.role === 'assistant') thread = addUserTurn(thread, T.talk.reanalyse, at);
   const abort = new AbortController();
+  const run = {};                                                    // only the newest run may touch `running`
+  currentRun = run;
   abortTurn = () => abort.abort();
   state.set({ threads: putThread(s.threads, thread), running: { threadId: thread.id } });
   talk.progress(0);
-  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, onProgress: p => talk.progress(p.chars) });
+  const result = await runTurn({ sample, ws: s.ws, thread, signal: abort.signal, onProgress: p => { if (currentRun === run) talk.progress(p.chars); } });
+  if (currentRun !== run) return;                                    // the workspace was replaced, or a newer turn started
+  currentRun = null;
   abortTurn = null;
   const now = state.get();
   if (!threadOf(now, thread.id)) { state.set({ running: null }); return; }               // the workspace was replaced: the thread is gone
@@ -236,10 +247,11 @@ const changeActions = {
     if (!cs || s.running) return;
     const out = exportAccepted(s.ws, cs.id, thread.decisions, { tool: 'skill-manager' });
     if (!out) return;
+    // Exporting is a label on the thread, not an end: the list stays as it is, can be exported again, and can still be talked over.
     const done = () => {
       const now = state.get(), t = threadOf(now, thread.id);
-      if (!t || now.ws !== s.ws) return;
-      state.set(withThread(now, { ...t, state: 'exported' }, { ws: { ...now.ws, changeSets: now.ws.changeSets.map(c => (c.id === cs.id ? out.changeSet : c)) } }));
+      if (!t || t.exported === cs.id) return;
+      state.set(withThread(now, { ...t, exported: cs.id }));
       persist();
     };
     const answer = await save(downloads, { filename: out.filename, data: out.text });
@@ -297,7 +309,7 @@ function focusOnMarks(csId) {
 
 /** Which of the guide's three steps the person is on. */
 function guideStep(s) {
-  if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported')) return 2;
+  if (s.ws.history.length || s.threads.some(t => t.state === 'landed' || t.state === 'exported' || t.exported)) return 2;
   return s.threads.some(t => t.state === 'open' && draftOf(t, s.ws)) ? 1 : 0;
 }
 
@@ -313,7 +325,7 @@ state.subscribe((next, prev) => {
     composerRoot.hidden = Boolean(thread);
     const { cs } = openDraft(next);
     const rev = cs ? review(next.ws, cs, thread.decisions) : null;
-    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale) });
+    talk.render({ thread, status: thread ? threadStatus(thread, next.ws) : null, running: Boolean(next.running && thread && next.running.threadId === thread.id), busy: Boolean(next.running && thread && next.running.threadId !== thread.id), canCall: next.canCall, stale: Boolean(rev && rev.stale) });
 
     marks = cs ? impact(next.ws, cs, thread.decisions) : new Map();
     map.setMarks(new Map([...marks].map(([id, m]) => [id, { kind: m.kind, rejected: m.rejected }])));
@@ -332,6 +344,7 @@ state.subscribe((next, prev) => {
       const inPlace = next.ws.history.filter(e => !e.undone);
       renderChanges(changesBody, {
         review: rev, hint: thread ? T.changes.closedHint[thread.state] : null, locked: Boolean(next.running), exportOnly,
+        exported: Boolean(cs && thread.exported === cs.id),
         canExport: Boolean(rev && exportOnly),                             // an empty list still tells the owner what was asked and why nothing is proposed
         history: [...next.ws.history].reverse().map(e => ({
           id: e.id, date: e.date, count: e.applied.length, undone: e.undone,
@@ -421,7 +434,7 @@ function showLoadFailure(error) {
 /** A skill was opened while the saved copy was still being read: only the person can say which to keep. */
 function askWhichToKeep(saved) {
   const namesOf = ws => ws.tree.children.map(n => n.name).join('、');
-  const keepSaved = () => { closeDialog(); if (abortTurn) abortTurn(); showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, threads: saved.threads || [], threadId: null, running: null, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
+  const keepSaved = () => { closeDialog(); if (abortTurn) abortTurn(); currentRun = null; abortTurn = null; showWorkspace(saved.ws, saved.source, { suggestions: saved.suggestions, threads: saved.threads || [], threadId: null, running: null, guideDone: saved.guideDone || state.get().guideDone }); persist(); };
   let chosen = false;
   openDialog({ title: T.store.whichTitle, onClose: () => { if (!chosen) { chosen = true; keepSaved(); } }, content: [   // closing without a choice keeps the saved work
     h('p', {}, T.store.whichBody(namesOf(saved.ws), namesOf(state.get().ws))),
@@ -436,6 +449,7 @@ function askWhichToKeep(saved) {
 function replaceWith(ws, source, notes) {
   closeDialog();
   if (abortTurn) abortTurn();                                          // a reply on its way belongs to the old workspace
+  currentRun = null; abortTurn = null;
   showWorkspace(ws, source, { suggestions: [], threads: [], threadId: null, running: null });
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
@@ -543,6 +557,7 @@ if (found.error) {
   askWhichToKeep(found.session);
 } else if (found.session) {
   if (abortTurn) abortTurn();
+  currentRun = null; abortTurn = null;
   showWorkspace(found.session.ws, found.session.source, {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
     threads: [...waited.threads, ...(found.session.threads || [])],

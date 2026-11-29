@@ -18,7 +18,9 @@ export function skillFiles(ws, skillId) {
   const skill = ws.byId.get(skillId);
   if (!skill || skill.kind !== 'skill') return null;
   const dir = dirOf(skill);
-  const files = [...ws.files].filter(([path]) => inDir(path, dir)).map(([path, data]) => ({ path: dir === '' ? `${safeName(skill.name)}/${path}` : path, data }));
+  // In the archive the skill's own folder is the top: whatever sat above it in the workspace is dropped.
+  const folder = dir === '' ? safeName(skill.name) : dir.split('/').pop();
+  const files = [...ws.files].filter(([path]) => inDir(path, dir)).map(([path, data]) => ({ path: `${folder}/${dir === '' ? path : path.slice(dir.length + 1)}`, data }));
   return { name: skill.name, files };
 }
 
@@ -40,8 +42,9 @@ export function changedSkills(ws, entry) {
 /**
  * The export for a governed workspace: a bundle whose copy of the change set holds the ops the
  * person accepted, plus the ops code held for the owner (protected or guarded text — the owner's
- * flow lists those and decides). Rejected, undecided and void ops are left out and named in `leftOut`
- * (a note the kernel ignores). No file is changed.
+ * flow lists those and decides). Rejected, undecided and void ops are left out and named in `leftOut`;
+ * `accepted` lists the ids the person accepted (both are notes the kernel ignores). Other threads'
+ * drafts are not included. No file is changed.
  * Returns { filename, text, changeSet } or null when there is no such change set.
  */
 export function exportAccepted(ws, csId, decisions = {}, { now, tool } = {}) {
@@ -55,8 +58,11 @@ export function exportAccepted(ws, csId, decisions = {}, { now, tool } = {}) {
     id: op.id, op: op.op, ...Object.fromEntries(['target', 'into', 'parent', 'from', 'to'].filter(k => op[k]).map(k => [k, op[k]])),
     reason: found[i].status === 'void' ? found[i].issues[0].code : decisions[op.id] === 'reject' ? 'rejected' : 'undecided',
   })).filter(Boolean);
-  const changeSet = { ...cs, ops, status: 'exported', ...(leftOut.length ? { leftOut } : {}) };
-  const text = exportBundle({ ...ws, changeSets: ws.changeSets.map(c => (c.id === csId ? changeSet : c)) }, { now, tool });
+  const accepted = ops.filter(op => decisions[op.id] === 'accept').map(op => op.id);     // the rest of `ops` are held for the owner
+  const changeSet = { ...cs, ops, status: 'exported', accepted, ...(leftOut.length ? { leftOut } : {}) };
+  // Other suggestions' drafts are unreviewed work: they stay in the page. What already landed or was exported is history and goes along.
+  const sets = ws.changeSets.filter(c => c.id === csId || c.status === 'landed' || c.status === 'exported').map(c => (c.id === csId ? changeSet : c));
+  const text = exportBundle({ ...ws, changeSets: sets }, { now, tool });
   const names = ws.tree.children.filter(s => s.kind === 'skill').map(s => s.name);
   return { filename: `${safeName(names.join('-'))}-changes.json`, text, changeSet };
 }

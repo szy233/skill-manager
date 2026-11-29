@@ -77,3 +77,20 @@ test('save reports saved, declined, busy and unavailable, and never throws', asy
   assert.equal(await save(null, { filename: 'a.zip', data: 'x' }), 'unavailable');
   assert.equal(await save({ save: () => { throw new TypeError('boom'); } }, { filename: 'a.zip', data: 'x' }), 'unavailable');
 });
+
+test("the export does not carry other suggestions' drafts", () => {
+  const ws0 = demo();
+  const mine = stampChangeSet(ws0, csOf([rw('d.skill/steps#2', '2. Brief.')], 'cs-a-1'));
+  const other = stampChangeSet(ws0, csOf([rw('d.skill/steps#1', '1. Read the limits.')], 'cs-b-1'));
+  const done = { ...stampChangeSet(ws0, csOf([rw('d.skill/steps#3', '3. Third.')], 'cs-c-1')), status: 'exported' };
+  const out = exportAccepted({ ...ws0, changeSets: [mine, other, done] }, 'cs-a-1', { op1: 'accept' });
+  const sets = JSON.parse(out.text).changeSets;
+  assert.deepEqual(sets.map(c => [c.id, c.status]), [['cs-a-1', 'exported'], ['cs-c-1', 'exported']]);
+  assert.deepEqual(sets[0].accepted, ['op1']);
+});
+
+test('a skill below the top folder downloads under its own folder name', () => {
+  const ws = openWorkspace({ files: new Map([['x/SKILL.md', '# X\n\n- one\n'], ['y/b/SKILL.md', '# B\n\n- two\n'], ['y/b/references/r.md', '# R\n']]), today: 't' });
+  const b = ws.tree.children.find(s => s.file === 'y/b/SKILL.md');
+  assert.deepEqual(skillFiles(ws, b.id).files.map(f => f.path).sort(), ['b/SKILL.md', 'b/references/r.md']);
+});

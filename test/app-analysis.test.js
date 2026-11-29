@@ -7,7 +7,7 @@ import { importBundle } from '../core/bundle.js';
 import { validate } from '../core/validate.js';
 import { fakeSample } from './helpers/fake-sample.js';
 import { bigWorkspace } from './helpers/big.js';
-import { MERGE_5_6, ASK_HOW_MANY, LIMIT_150, INVENTED_ID, asText } from './helpers/replies.js';
+import { MERGE_5_6, ASK_HOW_MANY, LIMIT_150, INVENTED_ID, MERGE_AND_LIMIT, asText } from './helpers/replies.js';
 
 const example = () => importBundle(readFileSync(new URL('../app/example.json', import.meta.url), 'utf8'), { today: '2026-01-01' });
 const S = { id: 's1', text: '把第 5 步和第 6 步合成一步', at: 'T0' };
@@ -151,4 +151,42 @@ test('a suggestion too long to send is refused before any call', async () => {
   const sample = fakeSample([{ text: asText(MERGE_5_6) }]);
   const r = await turn(sample, example(), newThread({ ...S, text: 'x'.repeat(300000) }));
   assert.deepEqual([r.thread.turns.at(-1).error, sample.seen.length], ['too_large', 0]);
+});
+
+test('a cut-off or slightly broken reply is repaired, not taken for its first inner object', async () => {
+  const whole = asText(MERGE_AND_LIMIT);
+  for (const broken of [whole.slice(0, whole.indexOf('"check"')), whole.replace(/\}$/, ',}')]) {
+    const sample = fakeSample([{ text: broken }, { text: whole }]);
+    const r = await turn(sample, example(), newThread(S));
+    assert.deepEqual([sample.seen.length, r.outcome, draftOf(r.thread, r.ws).ops.length], [2, 'draft', 2]);
+  }
+  const twice = await turn(fakeSample([{ text: whole.slice(0, 200) }, { text: whole.slice(0, 200) }]), example(), newThread(S));
+  assert.deepEqual([twice.outcome, twice.thread.turns.at(-1).error], ['error', 'bad_reply']);
+});
+
+test('a reply the platform cut short says so and is not parsed', async () => {
+  const sample = async () => ({ text: asText(MERGE_5_6).slice(0, 120), truncated: true });
+  const r = await turn(sample, example(), newThread(S));
+  assert.deepEqual([r.outcome, r.thread.turns.at(-1).error], ['error', 'truncated']);
+  assert.ok(ERROR_CODES.includes('truncated'));
+});
+
+test('a reply with ops and no words still leaves something to send next time', async () => {
+  const first = await turn(fakeSample([{ text: asText({ ops: MERGE_5_6.ops }) }]), example(), newThread(S));
+  assert.equal(first.thread.turns.at(-1).text, '');
+  const sample = fakeSample([{ text: asText(MERGE_5_6) }]);
+  await turn(sample, first.ws, addUserTurn(first.thread, '好', 'T'));
+  for (const m of sample.seen[0].input) assert.ok(m.content.trim().length > 0, m.role);
+});
+
+test('stop works even when the platform does not reject at abort, and a late reply is not applied', async () => {
+  const late = async () => { await new Promise(r => setTimeout(r, 150)); return { text: asText(MERGE_5_6), truncated: false }; };
+  const stop = new AbortController();
+  const ws = example();
+  const t0 = Date.now();
+  const pending = turn(late, ws, newThread(S), { signal: stop.signal });
+  setTimeout(() => stop.abort(), 20);
+  const r = await pending;
+  assert.ok(Date.now() - t0 < 120, 'returns at the stop, not when the reply comes');
+  assert.deepEqual([r.outcome, r.thread.turns.at(-1).error, r.ws === ws], ['error', 'cancelled', true]);
 });

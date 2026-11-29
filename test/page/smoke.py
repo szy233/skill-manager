@@ -975,8 +975,82 @@ def test_impact_on_map(browser):
     context.close()
 
 
+def test_review_findings(browser):
+    # another suggestion is being analysed: this one says so instead of doing nothing
+    context, page = scripted(browser, {"hang": True})
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    page.locator("#thread-back").click()
+    start_thread(page, text="第二条建议")
+    check("while another suggestion is analysed, this one says so and its controls wait", "另一条建议正在分析" in page.locator("#thread").inner_text() and page.locator("#analyse").is_disabled() and page.locator("#drop-thread").is_disabled())
+    check("and no second call went out", page.evaluate("window.__sampleCalls") == 1)
+    context.close()
+
+    # stop does not wait for the platform, and the reply that comes anyway is not applied
+    context, page = scripted(browser, {"delayMs": 1200, "ignoreAbort": True, "text": "MERGE_5_6"}, {"delayMs": 2500, "text": "LIMIT_150"})
+    start_thread(page)
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    page.locator("#stop").click()
+    page.wait_for_selector("#thread .turn-error", timeout=600)
+    check("stop answers at once even if the platform keeps going", "已停止" in page.locator("#thread .turn-error").inner_text() and page.locator("#analyse").is_enabled())
+    page.locator("#analyse").click()
+    page.wait_for_selector("#stop")
+    page.wait_for_timeout(1500)
+    check("the old call coming back does not end the new one or show its answer", page.locator("#stop").count() == 1 and page.locator("#zone-changes .op-card").count() == 0 and page.evaluate("window.__sampleCalls") == 2)
+    page.wait_for_selector("#zone-changes .op-card", timeout=4000)
+    check("the new call's answer is the one shown", "150 词" in page.locator("#thread .turn-claude").inner_text() and page.locator("#thread .turn-claude").count() == 1)
+    context.close()
+
+    # a follow-up that fails can be tried again
+    context, page = analysed(browser, "MERGE_5_6", {"error": {"code": "rate_limited", "message": "x"}}, "REWRITE_5")
+    page.locator("#followup").fill("再短一点")
+    page.locator("#send-followup").click()
+    page.wait_for_selector("#thread .turn-error")
+    retry = page.locator("#analyse")
+    check("after a failed follow-up there is a button to try again", retry.count() == 1 and "再试一次" in retry.inner_text() and "再试一次" in page.locator("#thread .turn-error").inner_text())
+    retry.click()
+    page.wait_for_function("document.querySelectorAll('#thread .turn-claude').length === 2")
+    check("trying again sends what was asked", "再短一点" in page.evaluate("window.__sampleInputs[2][window.__sampleInputs[2].length - 1].content"))
+
+    # keyboard: a decision keeps the focus where it was
+    page.locator("#zone-changes .op-card .accept").focus()
+    page.keyboard.press("Enter")
+    focused = page.evaluate("[document.activeElement.className, document.activeElement.closest('.op-card')?.dataset.op, document.activeElement.getAttribute('aria-pressed')]")
+    check("after a decision the focus is still on that button", "accept" in (focused[0] or "") and focused[1] == "op1" and focused[2] == "true", str(focused))
+    check("new turns are announced politely", page.locator("#thread .turns").get_attribute("aria-live") == "polite")
+    context.close()
+
+    # an exported list stays open and can be exported again; other drafts stay home
+    context, page = analysed(browser, "MERGE_AND_LIMIT", "REWRITE_5", example="governed.json")
+    page.locator("#thread-back").click()
+    start_thread(page, text="把第 5 步写短")
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    page.locator("#thread-back").click()
+    page.locator("#talk .suggestion .suggestion-open").nth(1).click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator('#zone-changes .op-card[data-status="ok"] .accept').click()
+    page.locator("#export-list").click()
+    page.wait_for_function("window.__saved.length === 1")
+    sets = page.evaluate("JSON.parse(new TextDecoder().decode(window.__saved[0].bytes)).changeSets.map(c => [c.status, c.ops.length, c.accepted])")
+    check("the export holds this list only, and says which ops were accepted", sets == [["exported", 2, ["op1"]]], str(sets))
+    check("after exporting, the list is still there, marked as exported", page.locator('#thread[data-state="exported"]').count() == 1 and page.locator("#zone-changes .op-card").count() == 2)
+    again = page.locator("#export-list")
+    check("and can be exported again", "再导出" in again.inner_text() and again.is_enabled())
+    again.click()
+    page.wait_for_function("window.__saved.length === 2")
+    check("the suggestion can still be talked over", page.locator("#followup").count() == 1)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("the exported mark survives a reload", "已导出" in page.locator("#talk .suggestion").nth(1).inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

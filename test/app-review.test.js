@@ -139,3 +139,15 @@ test('impact marks parents for adds, lists every op on a node, and flags rejecte
   const alone = withCs(roomy(), [{ op: 'add', parent: 'd.skill/steps', new_text: '4. Last.' }]);
   assert.equal(impact(alone.ws, alone.cs, {}).get('d.skill/steps').kind, 'add');
 });
+
+test('an op on a unit that another landing removed is stale, not an invented id', () => {
+  const ws0 = roomy();
+  const remover = stampChangeSet(ws0, csOf([rt('d.skill/steps#3')], 'cs1'));
+  const waiting = stampChangeSet(ws0, csOf([rw('d.skill/steps#3', '3. Third, shorter.'), rw('d.skill/purpose', 'x')], 'cs2'));
+  const landed = applyChangeSet({ ...ws0, changeSets: [remover, waiting] }, 'cs1', { decisions: { op1: 'accept' }, today: '2026-01-02' });
+  const r = review(landed, landed.changeSets.find(c => c.id === 'cs2'), {});
+  assert.equal(r.stale, 1);
+  assert.match(r.ops[0].message, /已经变了/);
+  assert.match(r.ops[1].message, /编号不存在/);
+  assert.deepEqual(r.invalid, ['d.skill/purpose']);
+});
