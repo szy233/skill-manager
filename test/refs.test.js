@@ -101,3 +101,15 @@ test('a rule number with no such item points at the section', () => {
   resolveRefs(g.tree, config);
   assert.deepEqual(g.byPid.get('loop:skill/steps#3').refs.map(r => r.to), ['loop:skill/principles']);
 });
+
+test('a long unbroken run of letters, such as an inline image, is scanned in linear time', () => {
+  const run = n => 'A'.repeat(n);
+  const time = text => {
+    const g = buildGraph(new Map([['s/SKILL.md', '# S\n\n## Steps\n\n1. See `notes.md`. ' + text + '\n'], ['s/notes.md', '# N\n']]), normalizeConfig({}));
+    const t0 = performance.now(); resolveRefs(g.tree, normalizeConfig({})); return performance.now() - t0;
+  };
+  time(run(1000));
+  const image = '![x](data:image/png;base64,' + 'iVBORw0KGgo/AAAA+NSUhEUgAA'.repeat(8000) + ')';   // 208 KB with / and + inside
+  assert.ok(time(run(200000)) < 400, 'a 200,000-letter run');
+  assert.ok(time(image) < 400, 'a 200 KB base64 image');
+});

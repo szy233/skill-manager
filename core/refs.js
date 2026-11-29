@@ -4,8 +4,10 @@
 import { walk } from './graph.js';
 
 const EXTENSIONS = 'md|py|sh|json|js|ts|yaml|yml|txt|csv';
+// A match may only start where a name could start (not in the middle of a run of letters), and each
+// part of a path has a length limit, so a long run such as an inline base64 image is scanned in linear time.
 const FILE_REF = new RegExp(
-  '((?:[A-Za-z0-9_.-]+/)*)([A-Za-z0-9_-]+\\.(?:' + EXTENSIONS + '))`?\\)?(?:\\s*(?:§\\s*([0-9]+[a-z]?)))?', 'g');
+  '(?<![A-Za-z0-9_-])((?:[A-Za-z0-9_.-]{1,120}/){0,16})([A-Za-z0-9_-]{1,160}\\.(?:' + EXTENSIONS + '))`?\\)?(?:\\s*(?:§\\s*([0-9]+[a-z]?)))?', 'g');
 const ARTIFACT_NAME = /^[A-Z][A-Z0-9_]+\.md$/;
 const READ_CUE = /\b(read|see|load|open|follow|consult|refer to)\b|读|见|按|参考/i;
 

@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""Browser smoke test for the page.
+
+The repo is served to the browser by route interception at http://app.test/ (no server), the four
+libraries come from node_modules, and test/page/mock-claude.js stands in for the platform.
+Run: npm run test:page        Exit code 0 means every check passed and no page logged an error.
+"""
+import mimetypes
+import subprocess
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+ORIGIN = "http://app.test"
+CDN = "https://cdnjs.cloudflare.com/ajax/libs/"
+LIBS = {
+    CDN + "d3/7.9.0/d3.min.js": "node_modules/d3/dist/d3.min.js",
+    CDN + "marked/12.0.2/marked.min.js": "node_modules/marked/marked.min.js",
+    CDN + "dompurify/3.1.6/purify.min.js": "node_modules/dompurify/dist/purify.min.js",
+    CDN + "jszip/3.10.1/jszip.min.js": "node_modules/jszip/dist/jszip.min.js",
+}
+MOCK = (ROOT / "test/page/mock-claude.js").read_text(encoding="utf-8")
+
+failures = []
+passed = 0
+
+
+def check(name, condition, detail=""):
+    global passed
+    if condition:
+        passed += 1
+        print(f"ok    {name}")
+    else:
+        failures.append(name)
+        print(f"FAIL  {name}  {detail}")
+
+
+def new_context(browser, width=1280, height=800, scheme="light", example=None):
+    """A fresh browser profile whose every request is answered from disk.
+    `example` names a fixture to serve in place of the example bundle the page opens first."""
+    context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme)
+
+    def serve(route):
+        url = route.request.url.split("#")[0].split("?")[0]
+        if url in LIBS:
+            return route.fulfill(path=str(ROOT / LIBS[url]), content_type="text/javascript")
+        if url.startswith(ORIGIN + "/"):
+            rel = url[len(ORIGIN) + 1:] or "index.html"
+            if example and rel == "app/example.json":
+                rel = "test/page/fixtures/" + example
+            target = (ROOT / rel).resolve()
+            if ROOT in target.parents and target.is_file():
+                kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                if target.suffix in (".js", ".mjs"):
+                    kind = "text/javascript"
+                return route.fulfill(path=str(target), content_type=kind)
+            return route.fulfill(status=404, body="not found")
+        failures.append(f"request to the outside: {url}")
+        return route.abort()
+
+    context.route("**/*", serve)
+    context.add_init_script(MOCK)
+    return context
+
+
+def open_page(context, flag=""):
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    page.on("console", lambda m: failures.append(f"console error: {m.text}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: failures.append(f"page error: {e}"))
+    page.goto(ORIGIN + "/" + (("#" + flag) if flag else ""))
+    return page
+
+
+def luminance(rgb):
+    def chan(v):
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (chan(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def rgb_of(page, selector, prop):
+    text = page.evaluate("([s, p]) => getComputedStyle(document.querySelector(s))[p]", [selector, prop])
+    return tuple(int(float(x)) for x in text[text.index("(") + 1:text.index(")")].split(",")[:3])
+
+
+def test_shell(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#bar [data-skill]")
+    talk, structure = page.locator("#zone-talk").bounding_box(), page.locator("#zone-map").bounding_box()
+    check("two zones side by side at 1280", talk["x"] + talk["width"] <= structure["x"] + 1 and abs(talk["y"] - structure["y"]) < 2, f"{talk} {structure}")
+    check("each zone says what it is for", page.locator("#zone-talk .zone-purpose").inner_text().strip() != "" and "引用" in page.locator("#zone-map .zone-purpose").inner_text())
+    check("no changes zone before there is a change", page.locator("#zone-changes").count() == 0)
+    bar = page.inner_text("#bar")
+    check("the top bar names the skill", "reading-notes" in bar, bar[:120])
+    numbers = page.locator("#bar .budget .budget-count").first.inner_text()
+    check("a budget bar shows size and cap", "796" in numbers and "876" in numbers, numbers)
+    check("the top bar offers the two actions", page.get_by_role("button", name="换一个 skill").count() == 1 and page.get_by_role("button", name="帮助").count() == 1)
+    context.close()
+
+    narrow = new_context(browser, width=390, height=800)
+    page = open_page(narrow)
+    page.wait_for_selector("#bar [data-skill]")
+    talk, structure = page.locator("#zone-talk").bounding_box(), page.locator("#zone-map").bounding_box()
+    check("zones stack at 390, structure first", structure["y"] + structure["height"] <= talk["y"] + 1, f"{talk} {structure}")
+    check("nothing scrolls sideways at 390", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+    narrow.close()
+
+    dark = new_context(browser, scheme="dark")
+    page = open_page(dark)
+    page.wait_for_selector("#bar [data-skill]")
+    bg, fg = rgb_of(page, "body", "backgroundColor"), rgb_of(page, "body", "color")
+    check("dark theme: dark ground", luminance(bg) < 0.05, str(bg))
+    check("dark theme: body text contrast at least 4.5", contrast(bg, fg) >= 4.5, f"{contrast(bg, fg):.2f}")
+    muted = rgb_of(page, ".zone-purpose", "color")
+    check("dark theme: muted text contrast at least 4.5", contrast(rgb_of(page, "#zone-talk", "backgroundColor"), muted) >= 4.5)
+    dark.close()
+
+    light = new_context(browser)
+    page = open_page(light)
+    page.wait_for_selector("#bar [data-skill]")
+    check("light theme: muted text contrast at least 4.5", contrast(rgb_of(page, "#zone-talk", "backgroundColor"), rgb_of(page, ".zone-purpose", "color")) >= 4.5)
+    light.close()
+
+
+def node(page, node_id):
+    return page.locator(f'#map g.node[data-id="{node_id}"]')
+
+
+def press(page, node_id):
+    """Click a bubble on its shape: the group's box also spans its label, which does not take clicks."""
+    node(page, node_id).locator(".shape").click()
+
+
+def test_map_and_drawer(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    R = "reading-notes"
+    check("the map opens on the skill", node(page, R).get_attribute("class").find("center") >= 0)
+    shown = page.locator("#map g.node.child:not(.leaving)").evaluate_all("els => els.map(e => e.dataset.id)")
+    check("its sections are around it", all(f"{R}.skill/{x}" in shown for x in ("when-to-use", "steps", "house-rules")), str(shown))
+    check("a file nobody points at sits under the skill", f"{R}.log" in shown)
+
+    press(page, f"{R}.skill/steps")
+    page.wait_for_selector(f'#map g.node.center:not(.leaving)[data-id="{R}.skill/steps"]')
+    kinds = page.locator("#map g.node.child:not(.leaving)").evaluate_all("els => els.map(e => e.dataset.kind)")
+    check("Steps shows its eight steps", kinds.count("rule") == 8, str(kinds))
+    files = sorted(page.locator('#map g.node.child:not(.leaving)[data-kind="file"]').evaluate_all("els => els.map(e => e.dataset.id)"))
+    check("and the two files its steps point at", files == [f"{R}.limits", f"{R}.note-template"], str(files))
+    check("the drawer is closed until a unit is opened", page.locator("#drawer").is_hidden())
+
+    press(page, f"{R}.skill/steps#5")
+    page.wait_for_selector("#drawer:not([hidden])")
+    drawer = page.locator("#drawer")
+    check("opening a step shows its text", "Keep the note inside the length" in drawer.locator(".unit-text").inner_text())
+    check("and what kind of thing it is", "规则" in drawer.locator(".unit-chips").inner_text() and "可改" in drawer.locator(".unit-chips").inner_text())
+    group = drawer.locator('.ref-group[data-type="number"]')
+    check("its reference is grouped as 数字来自", group.count() == 1 and "数字来自" in group.inner_text() and group.locator("button.ref-item").count() == 1, drawer.inner_text()[:200])
+    check("no flat list of every reference", drawer.locator(".ref-group").count() == 1)
+
+    group.locator("button.ref-item").click()
+    page.wait_for_selector(f'#map g.node.center:not(.leaving)[data-id="{R}.limits/1-length"]')
+    check("following a reference moves the map there", page.locator('#map g.node.child:not(.leaving)[data-kind="rule"]').count() == 3)
+    check("and the drawer follows", "1. Length" in drawer.locator(".unit-title").inner_text())
+    back = drawer.locator('.ref-group[data-type="number"]')
+    check("the target lists who uses its numbers", "用它的数字" in back.inner_text() and back.locator("button.ref-item").count() == 1, drawer.inner_text()[:300])
+
+    page.keyboard.press("Escape")
+    check("Escape closes the drawer", drawer.is_hidden())
+
+    page.fill("#map-search", "venue")
+    page.wait_for_selector("#search-results button")
+    check("search lists matches", page.locator("#search-results button").count() >= 1)
+    page.locator("#search-results button").first.click()
+    page.wait_for_selector("#drawer:not([hidden])")
+    check("a search result opens", "venue" in drawer.inner_text().lower())
+    page.locator("#drawer .drawer-close").click()
+    check("the close button closes the drawer", drawer.is_hidden())
+    page.locator("#map-up").click()
+    check("there is a way back up", page.locator("#map g.node.center:not(.leaving)").get_attribute("data-id") != f"{R}.venues")
+    context.close()
+
+
+def test_labels_clear_the_drawer(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.locator("#map-search").fill("Keep the note")
+    page.locator("#search-results .search-hit").first.click()
+    page.wait_for_selector("#drawer:not([hidden])")
+    page.wait_for_timeout(700)
+    over = page.evaluate("""() => {
+      const edge = document.getElementById('drawer').getBoundingClientRect().left;
+      const field = document.getElementById('map-wrap').getBoundingClientRect();
+      return [...document.querySelectorAll('#map g.node:not(.leaving) text')]
+        .map(t => t.getBoundingClientRect()).filter(r => r.width && (r.right > edge + 0.5 || r.left < field.left - 0.5)).length;
+    }""")
+    check("with the drawer open no label runs under it or off the map", over == 0, f"{over} labels clipped")
+    context.close()
+
+
+def test_hostile_text(browser):
+    context = new_context(browser, example="hostile.json")
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    links = []                                                        # every link any drawer showed
+    for target in page.locator("#map g.node.child:not(.leaving)").evaluate_all("els => els.map(e => e.dataset.id)"):
+        press(page, target)
+        page.wait_for_timeout(700)
+        for unit in page.locator('#map g.node.child:not(.leaving)[data-kind="rule"]').evaluate_all("els => els.map(e => e.dataset.id)"):
+            press(page, unit)
+            page.wait_for_selector("#drawer:not([hidden])")
+            links += page.locator("#drawer .unit-text a").evaluate_all("els => els.map(e => [e.getAttribute('href'), e.target, e.rel])")
+        page.locator("#map-up").click()
+        page.wait_for_timeout(700)
+    check("nothing in a skill's text runs", page.evaluate("window.__pwned") is None, str(page.evaluate("window.__pwned")))
+    check("no script or frame reaches the page", page.locator("#drawer script, #drawer iframe, #map script").count() == 0)
+    check("the good link is shown and no javascript: link survives", links and all((h or "").startswith("https://") for h, _, _ in links), str(links))
+    check("a link in a unit opens elsewhere and keeps the page", links and all(t == "_blank" and "noopener" in r for _, t, r in links), str(links))
+    check("a 400-character heading does not widen the page", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+    drawer_scroll = page.evaluate("(() => { const d = document.getElementById('drawer'); return d.scrollWidth <= d.clientWidth + 1; })()")
+    check("nor the drawer", drawer_scroll)
+    context.close()
+
+
+def test_big_workspace(browser):
+    context = new_context(browser, example="big.json")
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    ready = page.evaluate("performance.getEntriesByName('map-ready')[0].startTime")
+    check("5,000 units: the map is up within a second", ready < 1000, f"{ready:.0f} ms")
+    check("the skill's 50 sections are paged, not all drawn", page.locator("#map g.node:not(.leaving)").count() < 200, str(page.locator("#map g.node:not(.leaving)").count()))
+    page.locator('#map g.node.child:not(.leaving)[data-kind="section"] .shape').first.click()
+    page.wait_for_timeout(800)
+    check("a section of 100 rules draws fewer than 200 bubbles", page.locator("#map g.node:not(.leaving)").count() < 200, str(page.locator("#map g.node:not(.leaving)").count()))
+    more = page.locator("#map g.node.more:not(.leaving)")
+    check("and offers the rest", more.count() == 1 and "还有" in (more.text_content() or ""), (more.text_content() or "") if more.count() else "none")
+    before = page.locator('#map g.node.child:not(.leaving)[data-kind="rule"]').first.get_attribute("data-id")
+    more.locator(".shape").click()
+    page.wait_for_timeout(800)
+    check("which turns the page", page.locator('#map g.node.child:not(.leaving)[data-kind="rule"]').first.get_attribute("data-id") != before)
+    context.close()
+
+
+FIX = ROOT / "test/page/fixtures"
+NO_IDB = "Object.defineProperty(window, 'indexedDB', { value: undefined });"
+
+
+def names(page):
+    return page.locator("#bar .bar-skill-name").all_inner_texts()
+
+
+def give(page, fixture):
+    """Hand a file to the page the way the picker does."""
+    page.locator("#switch-skill").click()
+    page.wait_for_selector("#dialog-root .dialog")
+    page.set_input_files("#pick-file", str(FIX / fixture))
+
+
+def test_own_skill(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.wait_for_selector('html[data-save="idle"]')
+    check("nothing to report on a first visit", page.locator("#notices .notice").count() == 0, page.locator("#notices").inner_text())
+
+    give(page, "not-a-skill.zip")
+    page.wait_for_selector("#dialog-root .dialog-error:not(:empty)")
+    error = page.locator("#dialog-root .dialog-error").inner_text()
+    check("a folder that is not a skill is refused with the reason", "SKILL.md" in error and "skill.md" in error, error)
+    check("and the example stays", names(page) == ["reading-notes"])
+    page.keyboard.press("Escape")
+    check("Escape closes the dialog", page.locator("#dialog-root .dialog").count() == 0)
+
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    check("an archive with two skills opens both", names(page) == ["alpha", "beta"], str(names(page)))
+    check("the example is replaced without a question", page.locator("#dialog-root .dialog").count() == 0)
+    check("a switcher appears", page.locator("#skill-tabs").is_visible() and page.locator("#skill-tabs .tab").count() == 2)
+    note = page.locator("#notices").inner_text()
+    check("what was left out is counted", "1 个文件" in note and "notes-to-self" not in note, note)
+    page.locator('#skill-tabs .tab[data-skill="beta"]').click()
+    page.wait_for_selector('#map g.node.center:not(.leaving)[data-id="beta"]')
+    press(page, "beta.skill/rules")
+    page.wait_for_selector("#drawer:not([hidden])")
+    check("a reference to the other skill is grouped as 交给", "交给" in page.locator("#drawer").inner_text())
+    page.locator("#drawer button.ref-item").first.click()
+    page.wait_for_selector('#map g.node.center:not(.leaving)[data-id="alpha"]')
+    check("and following it switches skill", page.locator('#skill-tabs .tab[aria-pressed="true"]').inner_text() == "alpha")
+    page.wait_for_selector('html[data-save="idle"]')
+
+    page.reload()
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    check("after a reload both are still there", names(page) == ["alpha", "beta"])
+
+    give(page, "second.skill")
+    page.wait_for_selector("#confirm-replace")
+    check("replacing your own skill asks first, naming it", "alpha" in page.locator("#dialog-root .dialog").inner_text())
+    page.locator("#cancel-replace").click()
+    check("declining keeps it", names(page) == ["alpha", "beta"] and page.locator("#dialog-root .dialog").count() == 0)
+    give(page, "second.skill")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("agreeing replaces it", names(page) == ["gamma"])
+
+    page.locator("#switch-skill").click()
+    page.locator("#back-to-example").click()
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="reading-notes"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#bar [data-skill]")
+    check("going back to the example is remembered too", names(page) == ["reading-notes"])
+
+    page.locator("#switch-skill").click()
+    page.set_input_files("#pick-folder", str(FIX / "folder"))
+    page.wait_for_selector('#bar [data-skill="delta"]')
+    check("a picked folder opens", names(page) == ["delta"])
+
+    page.evaluate("""async () => {
+      const bytes = new Uint8Array(await (await fetch('/test/page/fixtures/second.skill')).arrayBuffer());
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'second.skill'));
+      document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }""")
+    page.wait_for_selector("#confirm-replace")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("a file dropped on the page opens too", names(page) == ["gamma"])
+    context.close()
+
+
+def test_storage_fallbacks(browser):
+    # signed out: the database is absent, the browser's own storage takes over
+    context = new_context(browser)
+    page = open_page(context, "nodb")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("without the database the page says where things are kept", "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#bar [data-skill]")
+    check("and keeps them there", names(page) == ["gamma"])
+    context.close()
+
+    # a viewer who may read but not write: the first save is refused, the browser takes over
+    context = new_context(browser)
+    page = open_page(context, "failwrite")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("a refused save falls back to the browser", names(page) == ["gamma"] and "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("and the next visit finds it there, though the database is empty", names(page) == ["gamma"], str(names(page)))
+    context.close()
+
+    # neither works: say so, keep the page working, offer to try again
+    context = new_context(browser)
+    context.add_init_script(NO_IDB)
+    page = open_page(context, "failwrite")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#notices [data-notice="save-failed"]')
+    failed = page.locator('#notices [data-notice="save-failed"]')
+    check("when nothing can be saved the page says so", "没有保存成功" in failed.inner_text() and failed.locator("button").count() >= 1)
+    check("and what is on screen stays", names(page) == ["gamma"])
+    context.close()
+
+    context = new_context(browser)
+    context.add_init_script(NO_IDB)
+    page = open_page(context, "nodb")
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("no storage at all: this visit only", "仅本次有效" in page.locator('#notices [data-notice="store"]').inner_text())
+    context.close()
+
+    # a store that never answers: the example is there at once, and the page stops waiting after ten seconds
+    context = new_context(browser)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: failures.append(f"page error: {e}"))
+    page.clock.install()
+    page.goto(ORIGIN + "/#slowdb")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    check("a silent database does not hold up the example", names(page) == ["reading-notes"])
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.clock.run_for(11000)
+    page.wait_for_selector('#notices [data-notice="store"]')
+    check("after ten seconds the page stops waiting and keeps what was opened meanwhile", names(page) == ["gamma"] and "这个浏览器" in page.locator('#notices [data-notice="store"]').inner_text())
+    context.close()
+
+    # a saved workspace with a piece missing
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    damage(page, "ws.f.", browser_too=False)
+    page.reload()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("the browser's copy covers for a damaged database copy", names(page) == ["gamma"] and page.locator('#notices [data-notice="load-failed"]').count() == 0)
+    damage(page, "ws.f.")
+    page.reload()
+    page.wait_for_selector('#notices [data-notice="load-failed"]')
+    check("a damaged save opens the example and says so", names(page) == ["reading-notes"] and "读不出来" in page.locator('#notices [data-notice="load-failed"]').inner_text())
+    context.close()
+
+
+def test_guide_and_suggestions(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#talk .guide")
+    steps = page.locator("#talk .guide li")
+    check("a first visit shows three steps", steps.count() == 3, str(steps.count()))
+    check("the first step is the live one", "now" in (steps.nth(0).get_attribute("class") or "") and "说一句" in steps.nth(0).inner_text())
+    check("the other two say when they arrive", all("下一版开放" in steps.nth(i).inner_text() for i in (1, 2)))
+    check("an empty list invites a first suggestion", "还没有建议" in page.locator("#talk .suggestions").inner_text())
+    send = page.locator("#send-suggestion")
+    check("nothing to send yet", send.is_disabled())
+    page.locator("#suggestion-box").fill("   \n ")
+    check("whitespace cannot be sent", send.is_disabled())
+    page.locator("#suggestion-box").fill("字" * 2001)
+    check("an over-long suggestion is refused with its length", send.is_disabled() and "2,001" in page.locator("#talk .composer-error").inner_text())
+
+    ready = page.locator("#talk .guide .ready")
+    check("the example comes with two suggestions to try", ready.count() == 2, str(ready.count()))
+    ready.first.click()
+    box = page.locator("#suggestion-box").input_value()
+    check("clicking one fills the box", box == "把第 5 步和第 6 步合成一步", box)
+    check("and clears the complaint", page.locator("#talk .composer-error").inner_text() == "" and send.is_enabled())
+    send.click()
+    page.wait_for_selector("#talk .suggestion")
+    first = page.locator("#talk .suggestion").first.inner_text()
+    check("sending lists it with an honest note", "把第 5 步和第 6 步合成一步" in first and "已记下" in first and "下一版开放" in first, first)
+    check("the box is cleared", page.locator("#suggestion-box").input_value() == "")
+    check("the guide closes after the first suggestion", page.locator("#talk .guide").count() == 0)
+
+    page.locator("#suggestion-box").fill("<img src=x onerror=alert(1)> 第二条")
+    page.keyboard.press("Control+Enter")
+    page.wait_for_function("document.querySelectorAll('#talk .suggestion').length === 2")
+    texts = page.locator("#talk .suggestion .suggestion-text").all_inner_texts()
+    check("the newest is on top, shown as typed", texts[0] == "<img src=x onerror=alert(1)> 第二条" and page.locator("#talk .suggestion img").count() == 0, str(texts))
+    check("the note sits under the newest only", page.locator("#talk .suggestion-note").count() == 1)
+
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("after a reload the suggestions are still listed", page.locator("#talk .suggestion").count() == 2)
+    check("and the guide stays closed", page.locator("#talk .guide").count() == 0)
+
+    page.locator("#open-help").click()
+    page.wait_for_selector("#dialog-root .guide")
+    text = page.locator("#dialog-root .dialog").inner_text()
+    check("help brings the three steps back", page.locator("#dialog-root .guide li").count() == 3)
+    check("and explains the zones", all(w in text for w in ("对话", "结构", "改动")))
+    check("and all six reference labels", all(w in text for w in ("要先读", "数字来自", "受它约束", "交给", "产物", "提到")), text)
+    page.keyboard.press("Escape")
+
+    give(page, "second.skill")
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    check("suggestions written for the example go with it", page.locator("#talk .suggestion").count() == 0)
+    check("your own skill gets no ready-made suggestions", page.locator("#talk .ready").count() == 0)
+    context.close()
+
+    # the guide can be put away without writing anything
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#talk .guide")
+    page.locator("#guide-done").click()
+    check("the guide can be dismissed", page.locator("#talk .guide").count() == 0)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.wait_for_selector('html[data-save="idle"]')
+    check("and stays dismissed", page.locator("#talk .guide").count() == 0)
+    context.close()
+
+
+DAMAGE_DB = """(prefix) => { const all = JSON.parse(localStorage.getItem('mock-claude-db')); const k = Object.keys(all).find(k => k.includes('/' + prefix)); delete all[k]; localStorage.setItem('mock-claude-db', JSON.stringify(all)); }"""
+DAMAGE_BROWSER = """(prefix) => new Promise((resolve, reject) => {
+  const req = indexedDB.open('skill-manager:u_test', 1);
+  req.onsuccess = () => { const tx = req.result.transaction('docs', 'readwrite'); const store = tx.objectStore('docs');
+    const keys = store.getAllKeys(); keys.onsuccess = () => keys.result.filter(k => k.startsWith(prefix)).forEach(k => store.delete(k));
+    tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+  req.onerror = () => reject(req.error); })"""
+
+
+def damage(page, prefix, browser_too=True):
+    """Remove a saved document from the database copy and, unless told otherwise, from the browser copy."""
+    page.evaluate(DAMAGE_DB, prefix)
+    if browser_too:
+        page.evaluate(DAMAGE_BROWSER, prefix)
+
+
+def db_meta(page):
+    return page.evaluate("(JSON.parse(localStorage.getItem('mock-claude-db') || '{}'))['data/users/u_test/ws.meta'] || null")
+
+
+def revisit(page, flag=""):
+    page.goto(ORIGIN + "/" + (("#" + flag) if flag else ""))
+    page.reload()
+
+
+def test_saved_work_is_safe(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+
+    # a small action while the saved copy is still loading does not throw it away
+    revisit(page, "slowread")
+    page.wait_for_selector("#talk .guide")
+    check("while loading, the example is on screen", names(page) == ["reading-notes"])
+    page.locator("#guide-done").click()
+    page.wait_for_selector('#bar [data-skill="beta"]', timeout=8000)
+    page.wait_for_selector('html[data-save="idle"]')
+    meta = db_meta(page)
+    check("closing the guide while loading keeps the saved skill", names(page) == ["alpha", "beta"] and meta and meta["source"] == "own", str(meta and meta["source"]))
+    check("and the guide stays closed", page.locator("#talk .guide").count() == 0 and meta["guideDone"] is True)
+
+    # opening something while the saved copy loads: the page asks which to keep
+    revisit(page, "slowread")
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    give(page, "second.skill")
+    page.wait_for_selector("#keep-saved", timeout=8000)
+    check("opening a skill while loading asks which to keep, naming both", all(n in page.locator("#dialog-root .dialog").inner_text() for n in ("alpha", "gamma")))
+    check("and saves nothing until answered", db_meta(page)["source"] == "own" and "alpha" in str(db_meta(page)))
+    page.locator("#keep-saved").click()
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    check("keeping the saved copy brings it back", names(page) == ["alpha", "beta"])
+
+    # a saved copy that does not open is left alone
+    damage(page, "ws.r.")
+    revisit(page)
+    page.wait_for_selector('#notices [data-notice="load-failed"]')
+    before = page.evaluate("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db'))).sort().join()")
+    page.locator("#suggestion-box").fill("written after the failure")
+    page.locator("#send-suggestion").click()
+    page.wait_for_timeout(300)
+    after = page.evaluate("Object.keys(JSON.parse(localStorage.getItem('mock-claude-db'))).sort().join()")
+    check("after a failed load nothing is written over the saved copy", before == after)
+    note = page.locator('#notices [data-notice="load-failed"]').inner_text()
+    check("and the notice says the copy is untouched and how to let go of it", "没有改动" in note and page.locator('#notices [data-notice="load-failed"] button', has_text="丢弃").count() == 1, note)
+    page.locator('#notices [data-notice="load-failed"] button', has_text="丢弃").click()
+    page.wait_for_selector('html[data-save="idle"]')
+    check("discarding it saves what is on screen", db_meta(page)["source"] == "example" and "written after the failure" in page.inner_text("#talk"))
+
+    # two tabs on one account
+    give(page, "two-skills.zip")
+    page.wait_for_selector('#bar [data-skill="beta"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    other = open_page(context)
+    other.wait_for_selector('#bar [data-skill="beta"]')
+    other.wait_for_selector('html[data-save="idle"]')
+    give(page, "second.skill")
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#bar [data-skill="gamma"]')
+    page.wait_for_selector('html[data-save="idle"]')
+    other.locator("#suggestion-box").fill("from the other tab")
+    other.locator("#send-suggestion").click()
+    other.wait_for_selector('#notices [data-notice="conflict"]')
+    check("a second tab that would overwrite the first stops and says so", "另一个标签页" in other.locator('#notices [data-notice="conflict"]').inner_text())
+    check("and the first tab's save stands", "gamma" in str(db_meta(page)))
+    other.reload()
+    other.wait_for_selector('#bar [data-skill="gamma"]')
+    check("reloading the second tab shows what the first saved", names(other) == ["gamma"])
+    context.close()
+
+
+def test_narrow_search(browser):
+    context = new_context(browser, width=390, height=800)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    page.locator("#map-search").fill("note")
+    page.wait_for_selector("#search-results .search-hit")
+    box = page.locator("#search-results").bounding_box()
+    check("at 390 the search results fit on screen", box["x"] >= 0 and box["x"] + box["width"] <= 390, str(box))
+    context.close()
+
+
+def test_fonts_are_local(browser):
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector("#map g.node.center:not(.leaving)")
+    found = page.evaluate("""Promise.all(['16px "Schibsted Grotesk"', '600 16px "Schibsted Grotesk"', '16px Newsreader', 'italic 16px Newsreader']
+      .map(f => document.fonts.load(f, '中文 Abc'))).then(r => r.map(x => x.length))""")
+    check("the two typefaces load from the page's own files", all(n > 0 for n in found), str(found))
+    context.close()
+
+
+TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local]
+
+if __name__ == "__main__":
+    subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for t in TESTS:
+            try:
+                t(browser)
+            except Exception as e:  # a check that cannot even run is a failure, not a crash
+                failures.append(f"{t.__name__} stopped: {str(e).splitlines()[0]}")
+        browser.close()
+    print(f"\n{passed} passed, {len(failures)} failed")
+    for f in failures:
+        print("  -", f)
+    sys.exit(1 if failures else 0)

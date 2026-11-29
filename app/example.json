@@ -1,0 +1,714 @@
+{
+ "format": "skill-bubble/bundle@1",
+ "exported": "2026-01-01T00:00:00Z",
+ "tool": "0.2.0",
+ "files": {
+  "reading-notes/SKILL.md": {
+   "text": "---\nname: reading-notes\ndescription: >-\n  Turn a research paper into a one-page structured note the reader can reuse\n  months later. Use when the user shares a paper, a preprint link or a PDF and\n  asks to \"take notes\", \"summarize this paper\", \"what is the contribution\", or\n  wants to compare it with papers already noted.\n---\n# Reading notes\n\nA note is written for the reader's future self: someone who has forgotten the paper and has two minutes. It records what the paper claims, what supports the claim, and what the reader should do about it. It is not a summary of every section.\n\n## When to use\n\n- The user shares one paper and wants it captured.\n- The user is building a reading list and wants each entry in the same shape.\n- The user asks how a new paper relates to ones already in the log.\n\nDo not use it for a literature survey across many papers at once. That needs a comparison table first, and a note per paper afterwards.\n\n## Steps\n\n1. Read `references/note-template.md` before writing anything, and keep its headings in the same order.\n2. Find the single claim the paper would be remembered for. Write it as one sentence a sceptic could test.\n3. List the evidence for that claim: the experiment, the dataset, the number. Copy numbers exactly, with their units.\n4. Write what would have to be true for the claim to fail, and whether the paper checks it.\n5. Keep the note inside the length set in `references/limits.md` §1. If it does not fit, the claim in step 2 is still too broad.\n6. Quote the paper only where wording matters, and stay within the quote count in `limits.md` §2.\n7. End with one line on what the reader should do next: reproduce, cite, ignore, or wait for a follow-up.\n8. Save the note as NOTES.md in the project folder, newest entry on top, and add one line to the reading log.\n\n## House rules\n\n- **Claims before praise.** Never write that a paper is \"interesting\" or \"solid\". Say what it shows.\n- **One paper, one claim.** A second claim goes under \"Also in the paper\", in a single line.\n- **Numbers carry their conditions.** \"Improves accuracy by 3 points\" is incomplete without the baseline, the dataset and the metric.\n- **Unknown stays unknown.** When the paper does not report something the note needs, write \"not reported\". Do not estimate it.\n- **Venue is context, not evidence.** The table in `references/venues.md` is a starting point for where a paper sits, not a ranking of how far to trust it.\n- **Plain words.** Write the note so that a first-year student in the field can follow it without opening the paper.\n"
+  },
+  "reading-notes/references/limits.md": {
+   "text": "# Limits\n\nThe numbers the skill works to. Change them here and nowhere else.\n\n## 1. Length\n\n- A note is at most 200 words, headings included.\n- The claim is at most 30 words.\n- \"Also in the paper\" is at most 25 words.\n\n## 2. Quotes\n\n- At most 2 direct quotes per note.\n- A quote is at most 20 words.\n\n## 3. Log\n\n- The reading log keeps the 50 most recent entries. Older ones move to an archive file.\n"
+  },
+  "reading-notes/references/log.md": {
+   "text": "# Reading log\n\nOne line per paper, newest first: date, short title, next action.\n\n- 2026-03-14 · Sparse routing in recurrent models · reproduce the main table\n- 2026-03-02 · Scheduling for masked decoders · cite in related work\n- 2026-02-20 · A benchmark for long-context recall · wait for the reviewed version\n- 2026-02-11 · Distilling one-step samplers · ignore, superseded\n"
+  },
+  "reading-notes/references/note-template.md": {
+   "text": "# Note template\n\nEvery note uses these headings, in this order. Leave a heading in place and write \"not reported\" under it when the paper gives nothing to put there.\n\n```\n## <Short title> (<first author>, <year>)\n\n**Claim.** One sentence a sceptic could test.\n\n**Evidence.** The experiment, the dataset, the number with its unit.\n\n**Would fail if.** The condition that breaks the claim, and whether the paper checks it.\n\n**Also in the paper.** At most one line.\n\n**Next.** reproduce / cite / ignore / wait\n```\n\n## Filling it in\n\n- Write the claim first. If it takes more than one sentence, the paper has not been understood yet.\n- Under evidence, prefer the main table of the paper to its abstract.\n- \"Would fail if\" is the heading most often left weak. A good entry names a measurable condition.\n"
+  },
+  "reading-notes/references/venues.md": {
+   "text": "# Venues\n\nWhere a paper appeared says something about who reviewed it and how. It says nothing about whether its main claim holds.\n\n| Kind | Review | What to expect |\n|---|---|---|\n| Conference paper | Peer review, short cycle | Complete experiments, limited space for detail |\n| Journal article | Peer review, long cycle | More detail, often an extended earlier paper |\n| Workshop paper | Light review | Early results, small experiments |\n| Preprint | None | Anything; check for a later reviewed version |\n\nA preprint that later appears at a conference is noted once, under the reviewed version.\n"
+  }
+ },
+ "config": {
+  "version": 1,
+  "skills": {
+   "reading-notes": {
+    "short": "reading-notes"
+   }
+  },
+  "landing": "direct",
+  "count": "mixed",
+  "records": [],
+  "protected": [],
+  "guarded": [],
+  "numbers": [
+   "(^|/)(params|parameters|thresholds|limits|constants)\\.md$"
+  ],
+  "budgets": [
+   {
+    "key": "reading-notes",
+    "label": "reading-notes",
+    "cap": 876,
+    "match": "^reading-notes/.*\\.md$"
+   }
+  ],
+  "artifacts": [],
+  "expandFences": [],
+  "ruleRefs": [],
+  "refRules": []
+ },
+ "registry": {
+  "version": 1,
+  "nodes": {
+   "reading-notes": {
+    "created": "2026-01-01",
+    "key": "reading-notes",
+    "skill": "reading-notes",
+    "kind": "skill",
+    "name": "reading-notes",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     9,
+     39
+    ],
+    "fp": "9fcaac90d7cebd77",
+    "txt": "reading-notes turn a research paper into a one-page structured note the reader can reuse months later. use when the user shares a paper, a preprint link or a pdf and asks to \"take notes\", \"summarize this paper\", \"what is the contribution\", or wants to compare it with papers already noted. a note is written for the reader's future self: someone who has forgotten the paper and has two minutes. it records what the paper claims, what supports the claim, and what the reader should do about it. it is not a summary of every section.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits",
+    "skill": "reading-notes",
+    "kind": "file",
+    "name": "limits.md",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     1,
+     18
+    ],
+    "fp": "6386d1cbe27715e8",
+    "txt": "limits.md the numbers the skill works to. change them here and nowhere else.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/1-length": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/1-length",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "1. Length",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     5,
+     9
+    ],
+    "fp": "cbf37578faa24d57",
+    "txt": "1. length",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/1-length#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/1-length#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "A note is at most 200 words,…",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     7,
+     7
+    ],
+    "fp": "8a6f9c5c18d16681",
+    "txt": "a note is at most 200 words,… - a note is at most 200 words, headings included.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/1-length#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/1-length#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "The claim is at most 30 words.",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     8,
+     8
+    ],
+    "fp": "69e7e97f54fccdc9",
+    "txt": "the claim is at most 30 words. - the claim is at most 30 words.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/1-length#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/1-length#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "\"Also in the paper\" is at most…",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     9,
+     9
+    ],
+    "fp": "b18845cfe3f093ad",
+    "txt": "\"also in the paper\" is at most… - \"also in the paper\" is at most 25 words.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/2-quotes": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/2-quotes",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "2. Quotes",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     11,
+     14
+    ],
+    "fp": "b1b00f22556b8456",
+    "txt": "2. quotes",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/2-quotes#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/2-quotes#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "At most 2 direct quotes per note.",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     13,
+     13
+    ],
+    "fp": "7f5dd9d2fd75280a",
+    "txt": "at most 2 direct quotes per note. - at most 2 direct quotes per note.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/2-quotes#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/2-quotes#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "A quote is at most 20 words.",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     14,
+     14
+    ],
+    "fp": "5434c3454a7fd109",
+    "txt": "a quote is at most 20 words. - a quote is at most 20 words.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.limits/3-log": {
+    "created": "2026-01-01",
+    "key": "reading-notes:limits/3-log",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "3. Log",
+    "file": "reading-notes/references/limits.md",
+    "lines": [
+     16,
+     18
+    ],
+    "fp": "df5b4867c3400591",
+    "txt": "3. log - the reading log keeps the 50 most recent entries. older ones move to an archive file.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.log": {
+    "created": "2026-01-01",
+    "key": "reading-notes:log",
+    "skill": "reading-notes",
+    "kind": "file",
+    "name": "log.md",
+    "file": "reading-notes/references/log.md",
+    "lines": [
+     1,
+     8
+    ],
+    "fp": "5b4a3ee459f9b55f",
+    "txt": "log.md one line per paper, newest first: date, short title, next action.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.log#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:log#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "2026-03-14 · Sparse routing in recurrent models…",
+    "file": "reading-notes/references/log.md",
+    "lines": [
+     5,
+     5
+    ],
+    "fp": "17f1091fd39d639c",
+    "txt": "2026-03-14 · sparse routing in recurrent models… - 2026-03-14 · sparse routing in recurrent models · reproduce the main table",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.log#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:log#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "2026-03-02 · Scheduling for masked decoders ·…",
+    "file": "reading-notes/references/log.md",
+    "lines": [
+     6,
+     6
+    ],
+    "fp": "fc5cb89d753e2a86",
+    "txt": "2026-03-02 · scheduling for masked decoders ·… - 2026-03-02 · scheduling for masked decoders · cite in related work",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.log#4": {
+    "created": "2026-01-01",
+    "key": "reading-notes:log#4",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "2026-02-20 · A benchmark for long-context recall…",
+    "file": "reading-notes/references/log.md",
+    "lines": [
+     7,
+     7
+    ],
+    "fp": "9b34b54b906a0ff3",
+    "txt": "2026-02-20 · a benchmark for long-context recall… - 2026-02-20 · a benchmark for long-context recall · wait for the reviewed version",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.log#5": {
+    "created": "2026-01-01",
+    "key": "reading-notes:log#5",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "2026-02-11 · Distilling one-step samplers · ignore,…",
+    "file": "reading-notes/references/log.md",
+    "lines": [
+     8,
+     8
+    ],
+    "fp": "bb775c95ceca796f",
+    "txt": "2026-02-11 · distilling one-step samplers · ignore,… - 2026-02-11 · distilling one-step samplers · ignore, superseded",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.note-template": {
+    "created": "2026-01-01",
+    "key": "reading-notes:note-template",
+    "skill": "reading-notes",
+    "kind": "file",
+    "name": "note-template.md",
+    "file": "reading-notes/references/note-template.md",
+    "lines": [
+     1,
+     23
+    ],
+    "fp": "edf40addeb73cfb2",
+    "txt": "note-template.md every note uses these headings, in this order. leave a heading in place and write \"not reported\" under it when the paper gives nothing to put there. <short title (<first author , <year ) claim. one sentence a sceptic could test. evidence. the experiment, the dataset, the number with its unit. would fail if. the condition that breaks the claim, and whether the paper checks it. also in the paper. at most one line. next. reproduce / cite / ignore / wait",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.note-template/filling-it-in": {
+    "created": "2026-01-01",
+    "key": "reading-notes:note-template/filling-it-in",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "Filling it in",
+    "file": "reading-notes/references/note-template.md",
+    "lines": [
+     19,
+     23
+    ],
+    "fp": "c9fba4028f962412",
+    "txt": "filling it in",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.note-template/filling-it-in#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:note-template/filling-it-in#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Write the claim first. If it takes…",
+    "file": "reading-notes/references/note-template.md",
+    "lines": [
+     21,
+     21
+    ],
+    "fp": "5e754bfef7cea014",
+    "txt": "write the claim first. if it takes… - write the claim first. if it takes more than one sentence, the paper has not been understood yet.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.note-template/filling-it-in#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:note-template/filling-it-in#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Under evidence, prefer the main table of…",
+    "file": "reading-notes/references/note-template.md",
+    "lines": [
+     22,
+     22
+    ],
+    "fp": "20ebe0034781db8f",
+    "txt": "under evidence, prefer the main table of… - under evidence, prefer the main table of the paper to its abstract.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.note-template/filling-it-in#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:note-template/filling-it-in#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "\"Would fail if\" is the heading most…",
+    "file": "reading-notes/references/note-template.md",
+    "lines": [
+     23,
+     23
+    ],
+    "fp": "ee4d105e2bf42cf7",
+    "txt": "\"would fail if\" is the heading most… - \"would fail if\" is the heading most often left weak. a good entry names a measurable condition.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "House rules",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     32,
+     39
+    ],
+    "fp": "8d3d7e34ebe36bc9",
+    "txt": "house rules",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Claims before praise",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     34,
+     34
+    ],
+    "fp": "06e29b6c417f8067",
+    "txt": "claims before praise - claims before praise. never write that a paper is \"interesting\" or \"solid\". say what it shows.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "One paper, one claim",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     35,
+     35
+    ],
+    "fp": "062f544fe6ecc6af",
+    "txt": "one paper, one claim - one paper, one claim. a second claim goes under \"also in the paper\", in a single line.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Numbers carry their conditions",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     36,
+     36
+    ],
+    "fp": "310005902ade88a7",
+    "txt": "numbers carry their conditions - numbers carry their conditions. \"improves accuracy by 3 points\" is incomplete without the baseline, the dataset and the metric.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#4": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#4",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Unknown stays unknown",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     37,
+     37
+    ],
+    "fp": "63c5df39c60f2dc6",
+    "txt": "unknown stays unknown - unknown stays unknown. when the paper does not report something the note needs, write \"not reported\". do not estimate it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#5": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#5",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Venue is context, not evidence",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     38,
+     38
+    ],
+    "fp": "c062e315073a3fd5",
+    "txt": "venue is context, not evidence - venue is context, not evidence. the table in references/venues.md is a starting point for where a paper sits, not a ranking of how far to trust it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/house-rules#6": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/house-rules#6",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "Plain words",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     39,
+     39
+    ],
+    "fp": "1da76c27889c6721",
+    "txt": "plain words - plain words. write the note so that a first-year student in the field can follow it without opening the paper.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "Steps",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     21,
+     30
+    ],
+    "fp": "6578912eabc4ebb2",
+    "txt": "steps",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "1. Read references/note-template.md before writing anything, and keep…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     23,
+     23
+    ],
+    "fp": "4f2b618a6201130b",
+    "txt": "1. read references/note-template.md before writing anything, and keep… 1. read references/note-template.md before writing anything, and keep its headings in the same order.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "2. Find the single claim the paper would…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     24,
+     24
+    ],
+    "fp": "74d8b0c9abbb63f2",
+    "txt": "2. find the single claim the paper would… 2. find the single claim the paper would be remembered for. write it as one sentence a sceptic could test.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "3. List the evidence for that claim: the…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     25,
+     25
+    ],
+    "fp": "1bf214c8950be2af",
+    "txt": "3. list the evidence for that claim: the… 3. list the evidence for that claim: the experiment, the dataset, the number. copy numbers exactly, with their units.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#4": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#4",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "4. Write what would have to be true…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     26,
+     26
+    ],
+    "fp": "713c5f5912a30646",
+    "txt": "4. write what would have to be true… 4. write what would have to be true for the claim to fail, and whether the paper checks it.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#5": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#5",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "5. Keep the note inside the length set…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     27,
+     27
+    ],
+    "fp": "c206f247b878fef8",
+    "txt": "5. keep the note inside the length set… 5. keep the note inside the length set in references/limits.md §1. if it does not fit, the claim in step 2 is still too broad.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#6": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#6",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "6. Quote the paper only where wording matters,…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     28,
+     28
+    ],
+    "fp": "4059cca99aebb00e",
+    "txt": "6. quote the paper only where wording matters,… 6. quote the paper only where wording matters, and stay within the quote count in limits.md §2.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#7": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#7",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "7. End with one line on what the…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     29,
+     29
+    ],
+    "fp": "9063e45b7cdab1a4",
+    "txt": "7. end with one line on what the… 7. end with one line on what the reader should do next: reproduce, cite, ignore, or wait for a follow-up.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/steps#8": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/steps#8",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "8. Save the note as NOTES.md in the…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     30,
+     30
+    ],
+    "fp": "0aa64e3fc5ba65fd",
+    "txt": "8. save the note as notes.md in the… 8. save the note as notes.md in the project folder, newest entry on top, and add one line to the reading log.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/when-to-use": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/when-to-use",
+    "skill": "reading-notes",
+    "kind": "section",
+    "name": "When to use",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     13,
+     19
+    ],
+    "fp": "c62f8c4bcf471c96",
+    "txt": "when to use do not use it for a literature survey across many papers at once. that needs a comparison table first, and a note per paper afterwards.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/when-to-use#1": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/when-to-use#1",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "The user shares one paper and wants…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     15,
+     15
+    ],
+    "fp": "9ea4e126bfb2d316",
+    "txt": "the user shares one paper and wants… - the user shares one paper and wants it captured.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/when-to-use#2": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/when-to-use#2",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "The user is building a reading list…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     16,
+     16
+    ],
+    "fp": "464e0d0b2c9ca0e0",
+    "txt": "the user is building a reading list… - the user is building a reading list and wants each entry in the same shape.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.skill/when-to-use#3": {
+    "created": "2026-01-01",
+    "key": "reading-notes:skill/when-to-use#3",
+    "skill": "reading-notes",
+    "kind": "rule",
+    "name": "The user asks how a new paper…",
+    "file": "reading-notes/SKILL.md",
+    "lines": [
+     17,
+     17
+    ],
+    "fp": "b1ec6433558fa945",
+    "txt": "the user asks how a new paper… - the user asks how a new paper relates to ones already in the log.",
+    "status": "live",
+    "seen": "2026-01-01"
+   },
+   "reading-notes.venues": {
+    "created": "2026-01-01",
+    "key": "reading-notes:venues",
+    "skill": "reading-notes",
+    "kind": "file",
+    "name": "venues.md",
+    "file": "reading-notes/references/venues.md",
+    "lines": [
+     1,
+     12
+    ],
+    "fp": "ac1577728951bdf1",
+    "txt": "venues.md where a paper appeared says something about who reviewed it and how. it says nothing about whether its main claim holds. kind review what to expect --- --- --- conference paper peer review, short cycle complete experiments, limited space for detail journal article peer review, long cycle more detail, often an extended earlier paper workshop paper light review early results, small experiments preprint none anything; check for a later reviewed version a preprint that later appears at a conference is noted once, under the reviewed version.",
+    "status": "live",
+    "seen": "2026-01-01"
+   }
+  }
+ },
+ "changeSets": [],
+ "history": [],
+ "trash": []
+}
