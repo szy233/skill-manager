@@ -73,4 +73,11 @@ export const MERGE_AND_LIMIT = {
   check: [], blocked: [], remaining: [], for_memory: [], confidence: 'high', handoff: false,
 };
 
+/** Proposes nothing, and says why. */
+export const NOTHING_BLOCKED = {
+  say: '这条要改的是上限数字，需要你先定下具体天数，我没有改动任何内容。', ask: [], understanding: '给等待期限补一个天数。',
+  ops: [], check: [], blocked: [{ target: 'reading-notes.limits/1-length#1', why: '数字要主人来定' }], remaining: ['定下天数后再改'],
+  for_memory: [], confidence: 'high', handoff: false,
+};
+
 export const asText = reply => JSON.stringify(reply);

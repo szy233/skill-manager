@@ -835,6 +835,7 @@ def test_changes(browser):
     held = page.locator('#zone-changes .op-card[data-status="held"]')
     check("a guarded number is held for the owner", held.count() == 1 and "主人" in held.inner_text() and held.locator(".accept").count() == 0)
     check("a governed skill has no land button", page.locator("#land").count() == 0 and page.locator("#export-list").count() == 1)
+    check("a governed list can be exported as it stands, even before anything is accepted", page.locator("#export-list").is_enabled())
     before_words = words(page)
     page.locator('#zone-changes .op-card[data-status="ok"] .accept').click()
     page.locator("#export-list").click()
@@ -842,6 +843,18 @@ def test_changes(browser):
     exported = page.evaluate("(() => { const s = window.__saved[0]; const b = JSON.parse(new TextDecoder().decode(s.bytes)); return [s.filename, b.changeSets.map(c => [c.status, c.ops.length]), Object.keys(b.files).length]; })()")
     check("export saves the list with the accepted and the held op", exported[0].endswith("-changes.json") and exported[1] == [["exported", 2]] and exported[2] == 5, str(exported))
     check("and changes no file", words(page) == before_words and page.locator('#thread[data-state="exported"]').count() == 1)
+    context.close()
+
+    context, page = scripted(browser, "NOTHING_BLOCKED", example="governed.json")
+    start_thread(page, text="补一个等待期限")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .changes-empty")
+    text = page.locator("#zone-changes").inner_text()
+    check("a reply that proposes nothing shows why", "没有提出改动" in text and "数字要主人来定" in text and "定下天数" in text, text[:200])
+    page.locator("#export-list").click()
+    page.wait_for_function("window.__saved.length === 1")
+    empty = page.evaluate("(() => { const b = JSON.parse(new TextDecoder().decode(window.__saved[0].bytes)); const c = b.changeSets[0]; return [c.ops.length, c.blocked.length, c.status]; })()")
+    check("and can still be exported for the owner", empty == [0, 1, "exported"], str(empty))
     context.close()
 
     # no way to save: copy instead

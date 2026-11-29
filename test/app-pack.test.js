@@ -50,6 +50,11 @@ test('the export carries accepted ops and held ones for the owner, marked export
   assert.deepEqual(back.changeSets.map(c => [c.id, c.status, c.ops.map(o => o.id)]), [['cs-t-1', 'exported', ['op1', 'op4']]]);
   assert.ok(back.changeSets[0].ops[0].seen.target, 'stamps travel with it');
   assert.equal(out.changeSet.status, 'exported');
+  // what was left behind travels as a note, so the owner's flow can see everything that was proposed
+  assert.deepEqual(JSON.parse(out.text).changeSets[0].leftOut, [
+    { id: 'op2', op: 'rewrite', target: 'd.skill/steps#1', reason: 'rejected' },
+    { id: 'op3', op: 'rewrite', target: 'd.skill/purpose', reason: 'unknown_id' },
+  ]);
   assert.equal(ws.changeSets[0].status, 'draft', 'the workspace given is not touched');
   assert.equal(exportAccepted(ws, 'missing', {}), null);
 });

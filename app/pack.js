@@ -40,15 +40,22 @@ export function changedSkills(ws, entry) {
 /**
  * The export for a governed workspace: a bundle whose copy of the change set holds the ops the
  * person accepted, plus the ops code held for the owner (protected or guarded text — the owner's
- * flow lists those and decides). Rejected and void ops are left out. No file is changed.
+ * flow lists those and decides). Rejected, undecided and void ops are left out and named in `leftOut`
+ * (a note the kernel ignores). No file is changed.
  * Returns { filename, text, changeSet } or null when there is no such change set.
  */
 export function exportAccepted(ws, csId, decisions = {}, { now, tool } = {}) {
   const cs = ws.changeSets.find(c => c.id === csId);
   if (!cs) return null;
   const found = validate(ws, cs).ops;
-  const ops = cs.ops.filter((op, i) => (found[i].status === 'ok' && decisions[op.id] === 'accept') || (found[i].status === 'held' && decisions[op.id] !== 'reject'));
-  const changeSet = { ...cs, ops, status: 'exported' };
+  const kept = (op, i) => (found[i].status === 'ok' && decisions[op.id] === 'accept') || (found[i].status === 'held' && decisions[op.id] !== 'reject');
+  const ops = cs.ops.filter(kept);
+  // What stays behind is named, not carried: which op, where it pointed, and why it is not in the list.
+  const leftOut = cs.ops.map((op, i) => (kept(op, i) ? null : {
+    id: op.id, op: op.op, ...Object.fromEntries(['target', 'into', 'parent', 'from', 'to'].filter(k => op[k]).map(k => [k, op[k]])),
+    reason: found[i].status === 'void' ? found[i].issues[0].code : decisions[op.id] === 'reject' ? 'rejected' : 'undecided',
+  })).filter(Boolean);
+  const changeSet = { ...cs, ops, status: 'exported', ...(leftOut.length ? { leftOut } : {}) };
   const text = exportBundle({ ...ws, changeSets: ws.changeSets.map(c => (c.id === csId ? changeSet : c)) }, { now, tool });
   const names = ws.tree.children.filter(s => s.kind === 'skill').map(s => s.name);
   return { filename: `${safeName(names.join('-'))}-changes.json`, text, changeSet };

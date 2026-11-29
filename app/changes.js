@@ -21,7 +21,7 @@ function cardNode(card, { locked }, actions) {
       h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => actions.reveal(hit.id) }, hit.where || hit.id)))));
   }
   for (const b of card.before) body.push(h('div', { class: 'op-text op-before' }, h('p', { class: 'op-label' }, card.after === null && !card.to ? T.changes.removed : T.changes.before), textBlock(b.text)));
-  if (card.after !== null) body.push(h('div', { class: 'op-text op-after' }, h('p', { class: 'op-label' }, card.before.length ? T.changes.after : T.changes.added), textBlock(card.after)));
+  if (card.after !== null) body.push(h('div', { class: 'op-text op-after' }, h('p', { class: 'op-label' }, card.op === 'add' ? T.changes.added : T.changes.after), textBlock(card.after)));
 
   return h('li', { class: 'op-card', dataset: { op: card.id, status: card.status, decision: card.decision || '', kind: card.op } },
     h('div', { class: 'op-head' },
@@ -41,7 +41,7 @@ const listOf = (title, items, render) => (items.length ? h('div', { class: 'chan
 
 /**
  * Draw the zone's body.
- * view: { review | null, locked (Claude is working), exportOnly, canExport, history: [{ id, date, suggestion, count, undone, canUndo }],
+ * view: { review | null, hint (what to say when there is no list), locked (Claude is working), exportOnly, canExport, history: [{ id, date, suggestion, count, undone, canUndo }],
  *         skills: [{ id, name, file }] }
  * actions: { reveal(id), decide(opId, decision | null), acceptAll(), land(), exportList(), reanalyse(), download(skillId), undo(entryId), copy(text, button) }
  */
@@ -83,7 +83,7 @@ export function renderChanges(body, view, actions) {
           : [h('button', { type: 'button', class: 'solid', id: 'land', disabled: view.locked || !r.canLand, onclick: e => { e.currentTarget.disabled = true; actions.land(); } }, T.changes.land(r.accepted)),
              r.blockers.length ? h('ul', { class: 'blockers' }, r.blockers.map(b => h('li', {}, b))) : null]));
   } else {
-    parts.push(h('p', { class: 'changes-empty' }, T.changes.noDraft));
+    parts.push(h('p', { class: 'changes-empty' }, view.hint || T.changes.noDraft));
   }
 
   if (view.history.length) {

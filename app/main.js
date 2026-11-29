@@ -235,7 +235,7 @@ const changeActions = {
     const s = state.get(), { thread, cs } = openDraft(s);
     if (!cs || s.running) return;
     const out = exportAccepted(s.ws, cs.id, thread.decisions, { tool: 'skill-manager' });
-    if (!out || !out.changeSet.ops.length) return;
+    if (!out) return;
     const done = () => {
       const now = state.get(), t = threadOf(now, thread.id);
       if (!t || now.ws !== s.ws) return;
@@ -331,8 +331,8 @@ state.subscribe((next, prev) => {
       const exportOnly = next.ws.config.landing === 'export';
       const inPlace = next.ws.history.filter(e => !e.undone);
       renderChanges(changesBody, {
-        review: rev, locked: Boolean(next.running), exportOnly,
-        canExport: Boolean(rev && exportOnly && rev.ops.some(c => (c.status === 'ok' && c.decision === 'accept') || c.status === 'held')),
+        review: rev, hint: thread ? T.changes.closedHint[thread.state] : null, locked: Boolean(next.running), exportOnly,
+        canExport: Boolean(rev && exportOnly),                             // an empty list still tells the owner what was asked and why nothing is proposed
         history: [...next.ws.history].reverse().map(e => ({
           id: e.id, date: e.date, count: e.applied.length, undone: e.undone,
           suggestion: (next.ws.changeSets.find(c => c.id === e.changeSet) || {}).suggestion || '',

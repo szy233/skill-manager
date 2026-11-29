@@ -92,7 +92,7 @@ export const T = {
     dropped: (extra, long) => [extra ? `它一次提了太多处，只保留了前 60 处，另外 ${extra} 处没有采用。` : '', long ? `有 ${long} 处的新文本过长，不是对一个单元的改动，没有采用。` : ''].filter(Boolean).join(''),
     drop: '放弃这条建议',
     noSample: '这个视图里不能调用 Claude，所以没法分析。请在 Claude 里打开这个页面（需要登录）。建议已经记下，换个地方打开后可以继续。',
-    closed: { landed: '这条建议已经落地。要撤销，看右边的历史。', exported: '这条建议的改动清单已经导出。', dropped: '这条建议已放弃。' },
+    closed: { landed: '这条建议已经落地。要撤销，看「改动」里的历史。', exported: '这条建议的改动清单已经导出，由主人在自己的流程里落地。', dropped: '这条建议已放弃。' },
     errors: {
       no_sample: '这个视图里不能调用 Claude。请在 Claude 里打开这个页面。',
       not_granted: '没有得到使用 Claude 的许可，所以没有分析。再点一次「分析」，在弹出的询问里选择允许即可。',
@@ -110,6 +110,7 @@ export const T = {
     title: '改动',
     purpose: 'Claude 提出的每一处改动。逐条看，要的采纳；落地之后可以撤销。',
     noDraft: '打开一条有改动清单的建议，它的每一处改动会列在这里。',
+    closedHint: { landed: '这条建议已经落地。新版可以在下面下载；不满意可以撤销。', exported: '这条建议的改动清单已经导出。' },
     noOps: 'Claude 没有提出改动。原因见它的说明和下面列出的内容。',
     before: '改前', after: '改后', added: '新增的内容', removed: '要去掉的内容',
     words: d => `${d} 词`,
