@@ -216,6 +216,6 @@ test('review fix: the blocker for a file outside every group names the file, and
   const r = review(ws, cs, { op1: 'accept' });
   assert.deepEqual([r.canLand, r.blockers], [false, [T.review.aiGrows('demo/references/extra.md')]]);
   const d = review(ws, aiOf([{ ...rw('d.skill#description', 'Demo.'), evidence: ev('long', 'd.skill#description') }]), {});
-  assert.deepEqual([d.ops[0].status, d.ops[0].issues], ['void', [T.review.issue.ai_description()]]);
+  assert.deepEqual([d.ops[0].status, d.ops[0].message], ['void', T.review.issue.ai_description()]);
   assert.match(T.review.issue.ai_description(), /描述/);
 });
