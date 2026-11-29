@@ -34,7 +34,6 @@ const HELP = `sm — look up a skill and check a reply, for a suggestion handed 
   node sm.mjs answer <handoff.json> <reply.json> [-o file]   check, then write the file to hand back
 
 Exit: 0 done · 1 the reply (or a lookup) has problems · 2 usage, or a file that cannot be read.`;
-const MAX_OPS = 60, MAX_OP_TEXT = 60000;
 
 class Stop extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -156,9 +155,8 @@ async function judge(ws, handoff, path) {
   let reply;
   try { reply = core.parseModelReply(text); }
   catch (e) { return { reply: null, problems: 1, lines: [`PROBLEM: the reply file holds no usable JSON object: ${oneLine(e.message)}`] }; }
-  const isReply = reply && typeof reply === 'object' && !Array.isArray(reply)
-    && (Array.isArray(reply.ops) || typeof reply.say === 'string' || Array.isArray(reply.ask) || typeof reply.understanding === 'string');
-  if (!isReply) return { reply: null, problems: 1, lines: ['PROBLEM: this JSON is not a reply: it has none of "ops", "say", "ask", "understanding". Run `rules` for the format.'] };
+  const { isReply, MAX_OPS, MAX_OP_TEXT } = await load('app/analysis.js');     // the page's own test and limits
+  if (!isReply(reply)) return { reply: null, problems: 1, lines: ['PROBLEM: this JSON is not a reply: it has none of "ops", "say", "ask", "understanding". Run `rules` for the format.'] };
 
   const lines = [];
   const offered = Array.isArray(reply.ops) ? reply.ops : [];

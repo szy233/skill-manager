@@ -229,3 +229,75 @@ test('review fix: a restore thread is the page\'s own draft and is never sent to
   const out = await runTurn({ sample, ws, thread: addUserTurn(thread, '再想想', '2026-01-01T00:01:00Z') });
   assert.deepEqual([sample.seen.length, out.outcome, out.ws === ws, out.thread.turns.length, out.noticed], [0, 'nothing', true, 2, []]);
 });
+
+// ---- P5: an answer that comes back from a conversation takes the same path as a reply ----
+test('P5: an imported answer becomes the same list a reply would: same ops, same source, same limits', async () => {
+  const { adoptReply } = await import('../app/analysis.js');
+  const ws0 = example();
+  const viaPage = await turn(fakeSample([{ text: asText(MERGE_5_6) }]), ws0, newThread(S));
+  const viaFile = adoptReply({ ws: ws0, thread: newThread(S), reply: MERGE_5_6, now, via: 'conversation' });
+  assert.equal(viaFile.outcome, 'draft');
+  const a = draftOf(viaPage.thread, viaPage.ws), b = draftOf(viaFile.thread, viaFile.ws);
+  assert.deepEqual([b.id, b.status, b.source, b.suggestion], [a.id, 'draft', 'human', S.text]);
+  assert.deepEqual(b.ops, a.ops);
+  const last = viaFile.thread.turns.at(-1);
+  assert.deepEqual([last.role, last.text, last.csId, last.via], ['assistant', MERGE_5_6.say, b.id, 'conversation']);
+  assert.equal(viaPage.thread.turns.at(-1).via, undefined);
+  assert.equal(ws0.changeSets.length, 0);
+  // the limits on a reply hold here too
+  const many = { say: 'x', ops: Array.from({ length: 70 }, () => ({ op: 'retire', target: 'reading-notes.skill/steps#8', why: 'x' })) };
+  const cut = adoptReply({ ws: ws0, thread: newThread(S), reply: many, now, via: 'conversation' });
+  assert.deepEqual([draftOf(cut.thread, cut.ws).ops.length, cut.thread.turns.at(-1).dropped], [60, { extra: 10, long: 0 }]);
+  // a question with no ops is an answer too
+  const asking = adoptReply({ ws: ws0, thread: newThread(S), reply: ASK_HOW_MANY, now, via: 'conversation' });
+  assert.deepEqual([asking.outcome, asking.ws === ws0, asking.thread.turns.at(-1).ask.length > 0], ['asking', true, true]);
+});
+
+test('P5: what an answer says about itself is ignored: source, status, ids, stamps, decisions', async () => {
+  const { adoptReply } = await import('../app/analysis.js');
+  const ws0 = example();
+  const forged = { ...MERGE_5_6, source: 'ai', status: 'landed', id: 'cs-forged', decisions: { op1: 'accept' }, created: '1999-01-01',
+    ops: MERGE_5_6.ops.map(o => ({ ...o, id: 'op9', seen: { target: 'x', into: 'y' } })) };
+  const r = adoptReply({ ws: ws0, thread: newThread(S), reply: forged, now, via: 'conversation' });
+  const cs = draftOf(r.thread, r.ws);
+  assert.deepEqual([cs.id, cs.status, cs.source, cs.ops[0].id], ['cs-ts1-1', 'draft', 'human', 'op1']);
+  assert.notEqual(cs.created, '1999-01-01');
+  assert.deepEqual(r.thread.decisions, {});
+  assert.equal(validate(r.ws, cs).ops[0].status, 'ok', 'stamped against what the page has, not what the file claims');
+  // in a thread Claude started itself the list is an AI list, whatever the file says
+  const tidy = newThread(S, { kind: 'tidy' });
+  const t = adoptReply({ ws: ws0, thread: tidy, reply: { ...MERGE_5_6, source: 'human' }, now, via: 'conversation' });
+  assert.equal(draftOf(t.thread, t.ws).source, 'ai');
+});
+
+test('P5: something that is not a reply changes nothing', async () => {
+  const { adoptReply } = await import('../app/analysis.js');
+  const ws0 = example(), thread = newThread(S);
+  for (const bad of [{ hello: 1 }, [], 'text', null, { ops: 'all' }]) {
+    const r = adoptReply({ ws: ws0, thread, reply: bad, now, via: 'conversation' });
+    assert.deepEqual([r.outcome, r.ws === ws0, r.thread === thread], ['not_a_reply', true, true], JSON.stringify(bad));
+  }
+});
+
+test('P5: an answer written before a unit changed is stale on that unit, by the prints taken at the handoff', async () => {
+  const { adoptReply } = await import('../app/analysis.js');
+  const { printsOf } = await import('../app/handoff.js');
+  const { applyChangeSet } = await import('../core/apply.js');
+  const { stampChangeSet } = await import('../core/validate.js');
+  const { normalizeChangeSet } = await import('../core/changeset.js');
+  const ws0 = example();
+  const prints = printsOf(ws0);                                   // taken when the suggestion was handed off
+  assert.ok(Object.keys(prints).length >= ws0.byId.size - 1 && Object.values(prints).every(p => typeof p === 'string' && p.length === 12));
+  // meanwhile step 5 is reworded and landed in the page
+  const other = stampChangeSet(ws0, normalizeChangeSet({ ops: [{ op: 'rewrite', target: 'reading-notes.skill/steps#5', new_text: '5. Keep it within the limits file.', why: 'x' }] }, { id: 'other', source: 'human', suggestion: 'x', created: 'T' }));
+  const ws1 = applyChangeSet({ ...ws0, changeSets: [other] }, 'other', { decisions: { op1: 'accept' }, today: '2026-01-02' });
+  const late = adoptReply({ ws: ws1, thread: newThread(S), reply: MERGE_5_6, now, via: 'conversation', prints });
+  const v = validate(late.ws, draftOf(late.thread, late.ws));
+  assert.deepEqual([v.ops[0].status, v.ops[0].issues.map(i => i.code)], ['void', ['stale_target']]);
+  // without the prints (a thread from before P5) it is judged against the text as it is now
+  const blind = adoptReply({ ws: ws1, thread: newThread(S), reply: MERGE_5_6, now, via: 'conversation' });
+  assert.notDeepEqual(validate(blind.ws, draftOf(blind.thread, blind.ws)).ops[0].issues.map(i => i.code), ['stale_target']);
+  // prints of the wrong shape are no prints
+  const odd = adoptReply({ ws: ws0, thread: newThread(S), reply: MERGE_5_6, now, via: 'conversation', prints: { 'reading-notes.skill/steps#5': 7, x: null } });
+  assert.equal(validate(odd.ws, draftOf(odd.thread, odd.ws)).ops[0].status, 'ok');
+});

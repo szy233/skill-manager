@@ -15,7 +15,7 @@ function turnNode(turn) {
   if (turn.error) return h('li', { class: 'turn turn-error' }, h('p', { class: 'turn-text' }, T.talk.errors[turn.error] || T.talk.errors.failed));
   const dropped = turn.dropped ? T.talk.dropped(turn.dropped.extra, turn.dropped.long) : null;
   return h('li', { class: 'turn turn-claude' },
-    h('p', { class: 'turn-who' }, 'Claude'),
+    h('p', { class: 'turn-who' }, 'Claude', turn.via === 'conversation' ? h('span', { class: 'tag turn-via' }, T.handoff.via) : null),
     h('p', { class: 'turn-text' }, turn.text || (turn.csId ? T.talk.noWords : T.talk.nothing)),
     turn.ask && turn.ask.length ? h('div', { class: 'turn-asks' }, h('p', {}, T.talk.asks), h('ul', {}, turn.ask.map(q => h('li', {}, q)))) : null,
     dropped ? h('p', { class: 'turn-note' }, dropped) : null);
@@ -27,12 +27,17 @@ function turnNode(turn) {
  * view: { thread, status, running, busy (another suggestion is being analysed), canCall, stale }   — thread null hides the view.
  *   handoff: null (this thread cannot be handed off) | { state: null | { at, answered }, panel: null | { saved, filename, mode, text (null: too large to paste) , problem } }
  * actions: { back(), analyse(), send(text) → false when it could not be sent, stop(), drop(), setTier(tier),
- *            handOff(), handoffMode(mode), copyHandoff(text, button), companion() }
+ *            handOff(), handoffMode(mode), copyHandoff(text, button), companion(),
+ *            openTake(), takeAnswer(text) → true when it was taken, takeAnswerFile(file) }
  */
 export function createTalk(root, actions) {
   const followup = h('textarea', { id: 'followup', rows: '3', placeholder: T.talk.followupHint, 'aria-label': T.talk.followup });
   const sendButton = h('button', { type: 'button', class: 'solid', id: 'send-followup', disabled: true, onclick: () => submit() }, T.talk.send);
   const progressLine = h('span', {});
+  // Built once, so that what is pasted survives a redraw.
+  const pasteBox = h('textarea', { id: 'paste-answer', rows: '4', placeholder: T.handoff.pasteHint, 'aria-label': T.handoff.paste });
+  const takePasted = h('button', { type: 'button', class: 'quiet', id: 'take-pasted', disabled: true, onclick: () => { if (actions.takeAnswer(pasteBox.value)) { pasteBox.value = ''; takePasted.disabled = true; } } }, T.handoff.takePasted);
+  pasteBox.addEventListener('input', () => { takePasted.disabled = !pasteBox.value.trim(); });
   let current = null;                                  // thread id on screen
   let waiting = false;                                 // another suggestion is being analysed
   const fresh = () => { sendButton.disabled = waiting || !followup.value.trim(); };
@@ -54,7 +59,7 @@ export function createTalk(root, actions) {
       const last = thread.turns[thread.turns.length - 1];
       const failed = last.role === 'assistant' && Boolean(last.error);
       waiting = Boolean(busy); fresh();
-      if (current !== thread.id) { current = thread.id; followup.value = ''; fresh(); progressLine.textContent = ''; }
+      if (current !== thread.id) { current = thread.id; followup.value = ''; fresh(); progressLine.textContent = ''; pasteBox.value = ''; takePasted.disabled = true; }
       const hadFocus = document.activeElement === followup;
       const answered = thread.turns.some(t => t.role === 'assistant' && !t.error);
       const closed = thread.state !== 'open';
@@ -82,6 +87,7 @@ export function createTalk(root, actions) {
       const ho = view.handoff && !running ? view.handoff : null;
       const handoffRow = ho ? h('div', { class: 'talk-handoff' },
         h('button', { type: 'button', class: 'quiet', id: 'hand-off', title: T.handoff.buttonHint, onclick: actions.handOff }, ho.state ? T.handoff.again : T.handoff.button),
+        ho.state ? h('button', { type: 'button', class: 'quiet', id: 'take-answer', onclick: actions.openTake }, T.handoff.take) : null,
         ho.state ? h('span', { class: 'handoff-state' }, (ho.state.answered ? T.handoff.answered : T.handoff.state)(when(ho.state.at))) : null) : null;
       let panel = null;
       if (ho && ho.panel) {
@@ -89,14 +95,21 @@ export function createTalk(root, actions) {
         const box = h('textarea', { id: 'handoff-text', readonly: true, rows: '6', 'aria-label': T.handoff.copy });
         box.value = p.text || '';
         const mode = (id, value, label) => h('button', { type: 'button', class: 'quiet', id, 'aria-pressed': String(p.mode === value), onclick: () => actions.handoffMode(value) }, label);
-        panel = h('section', { class: 'handoff-panel', 'aria-label': T.handoff.title },
+        const out = p.kind === 'take' ? [] : [
           h('p', { class: 'handoff-saved' }, p.saved === 'saved' ? T.handoff.saved(p.filename) : T.handoff.notSaved),
           h('div', { class: 'handoff-modes', role: 'group' }, mode('mode-skill', 'skill', T.handoff.modeSkill), mode('mode-plain', 'plain', T.handoff.modePlain)),
           p.text === null ? h('p', { class: 'handoff-toolarge' }, T.handoff.tooLarge)
             : [box, h('button', { type: 'button', class: 'quiet', id: 'copy-handoff', onclick: e => actions.copyHandoff(p.text, e.currentTarget) }, T.handoff.copy)],
           h('p', { class: 'handoff-holds' }, T.handoff.holds),
           h('p', { class: 'handoff-companion' },
-            h('button', { type: 'button', class: 'link', id: 'download-companion', onclick: actions.companion }, T.handoff.companion), ' ', T.handoff.companionHint),
+            h('button', { type: 'button', class: 'link', id: 'download-companion', onclick: actions.companion }, T.handoff.companion), ' ', T.handoff.companionHint)];
+        const file = h('input', { type: 'file', id: 'answer-file', accept: '.json,.txt,application/json,text/plain', 'aria-label': T.handoff.takeFile,
+          onchange: e => { const f = e.currentTarget.files && e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) actions.takeAnswerFile(f); } });
+        panel = h('section', { class: 'handoff-panel', 'aria-label': T.handoff.title }, out,
+          h('h4', { class: 'handoff-take-title' }, T.handoff.take),
+          h('p', {}, T.handoff.takeHint),
+          h('label', { class: 'handoff-file' }, T.handoff.takeFile, ' ', file),
+          pasteBox, takePasted,
           p.problem ? h('p', { class: 'handoff-problem', role: 'alert' }, p.problem) : null);
       }
 

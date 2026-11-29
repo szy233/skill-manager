@@ -1422,6 +1422,126 @@ def test_handoff(browser):
     context.close()
 
 
+def cli_answer(tmp, handoff, reply, name="reply.json"):
+    """Write an answer with the CLI, as a conversation would; returns (exit code, the answer file's text)."""
+    h = tmp / "x.handoff.json"
+    h.write_text(json.dumps(handoff), encoding="utf-8")
+    r = tmp / name
+    r.write_text(json.dumps(reply, ensure_ascii=False), encoding="utf-8")
+    done = subprocess.run(["node", str(ROOT / "skill/scripts/sm.mjs"), "answer", str(h), str(r)], capture_output=True, text=True)
+    return done.returncode, (tmp / "x.answer.json").read_text(encoding="utf-8")
+
+
+def give_answer(page, text, name="x.answer.json", mime="application/json"):
+    if page.locator("#answer-file").count() == 0:
+        page.locator("#take-answer").click()
+        page.wait_for_selector("#answer-file")
+    data = text if isinstance(text, bytes) else text.encode("utf-8")
+    page.locator("#answer-file").set_input_files({"name": name, "mimeType": mime, "buffer": data})
+
+
+def problem_says(page, words):
+    page.wait_for_function("w => { const p = document.querySelector('.handoff-problem'); return p && p.textContent.includes(w); }", arg=words)
+    return True
+
+
+def test_answer(browser):
+    import tempfile
+    tmp = Path(tempfile.mkdtemp())
+    merge = json.loads((FIX / "replies.json").read_text(encoding="utf-8"))["MERGE_5_6"]
+    context = new_context(browser)
+    context.add_init_script(CLIP)
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    zone = page.locator("#zone-changes")
+    start_thread(page)
+    page.locator("#hand-off").click()
+    page.wait_for_function("window.__saved.length === 1")
+    _, handoff = page.evaluate(SAVED_JSON, 0)
+    code, answer = cli_answer(tmp, handoff, merge)
+    check("the CLI checks the reply and writes the answer", code == 0)
+    check("the panel offers a way back in: a file or pasted text", page.locator("#answer-file").count() == 1 and page.locator("#paste-answer").count() == 1)
+    give_answer(page, answer)
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    turn = page.locator("#thread .turn-claude").last.inner_text()
+    check("an imported answer shows what was said and its list, tagged as from a conversation, without a call",
+          page.evaluate("window.__sampleCalls") == 0 and "来自对话" in turn and "合成了一步" in turn and zone.locator(".coverage").count() == 1, turn[:80])
+    check("the list is the person's own", "你提的" in zone.locator(".changes-source").inner_text() and page.locator("#talk .suggestion-ai").count() == 0)
+    check("the thread says the answer is in", "回答已导入" in page.locator(".handoff-state").inner_text())
+    give_answer(page, answer)
+    check("the same answer a second time is refused, and the list is not doubled", problem_says(page, "已经导入") and zone.locator(".op-card").count() == 1)
+    zone.locator(".op-card .accept").click()
+    zone.locator("#land").click()
+    page.wait_for_selector("#zone-changes .history-entry")
+    check("landed, it counts as the person's", "你提的：落地 1 处" in zone.locator(".history-tally").inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+
+    # a late answer: handed off, then the unit changes in the page, then the answer arrives
+    page.locator("#thread-back").click()
+    start_thread(page, text="把第 2 步写短一点")
+    page.locator("#hand-off").click()
+    page.wait_for_function("window.__saved.length === 2")
+    _, second = page.evaluate(SAVED_JSON, 1)
+    _, late_answer = cli_answer(tmp, second, {"say": "写短了。", "ops": [{"op": "rewrite", "target": "reading-notes.skill/steps#2", "why": "更短", "new_text": "2. Find the claim."}]}, "late.json")
+    page.locator("#thread-back").click()
+    start_thread(page, text="第 2 步换个说法")
+    page.locator("#hand-off").click()
+    page.wait_for_selector("#paste-answer")
+    pasted = {"say": "换了。", "ops": [{"op": "rewrite", "target": "reading-notes.skill/steps#2", "why": "换说法", "new_text": "2. Name the one claim worth keeping."}]}
+    page.locator("#paste-answer").fill("好的：\n```json\n" + json.dumps(pasted, ensure_ascii=False) + "\n```")
+    page.locator("#take-pasted").click()
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    check("a reply pasted as text goes to the thread the person is in, again without a call",
+          "换了" in page.locator("#thread .turn-claude").last.inner_text() and page.evaluate("window.__sampleCalls") == 0)
+    zone.locator(".op-card .accept").click()
+    zone.locator("#land").click()
+    page.wait_for_function("document.querySelectorAll('#zone-changes .history-entry').length === 2")
+    page.locator("#thread-back").click()
+    page.locator("#talk .suggestion .suggestion-open").nth(1).click()   # the thread whose answer is late
+    page.wait_for_selector("#take-answer")
+    give_answer(page, late_answer)
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    check("an answer written before the unit changed is shown as out of date and cannot land",
+          zone.locator(".op-card").first.get_attribute("data-status") == "void" and "已经变了" in zone.inner_text() and zone.locator("#land").is_disabled(), zone.inner_text()[:200])
+
+    # what is not an answer for this page
+    other = json.loads(late_answer)
+    other["answer"]["handoff"] = "hffffffff"
+    give_answer(page, json.dumps(other))
+    check("an answer to a handoff this page never made is refused", problem_says(page, "不是从这个页面"))
+    give_answer(page, "just some words, no JSON here", name="prose.txt", mime="text/plain")
+    check("a file of prose gets one sentence", problem_says(page, "没有找到回答"))
+    give_answer(page, b"x" * 21_000_000, name="big.json")
+    check("so does a 21 MB file", problem_says(page, "太大"))
+    check("and none of them touched the list", zone.locator(".op-card").count() == 1)
+    context.close()
+
+    # an answer given to the page as a file, outside any thread: it goes to its thread and the skill stays the skill
+    context = new_context(browser)
+    page = open_page(context)
+    page.wait_for_selector('html[data-save="idle"]')
+    start_thread(page)
+    page.locator("#hand-off").click()
+    page.wait_for_function("window.__saved.length === 1")
+    _, handoff = page.evaluate(SAVED_JSON, 0)
+    _, answer = cli_answer(tmp, handoff, merge, "drop.json")
+    page.locator("#thread-back").click()
+    before = units(page)
+    (FIX / "tmp.answer.json").write_text(answer, encoding="utf-8")
+    give(page, "tmp.answer.json")
+    page.wait_for_selector('#zone-changes .op-card[data-op="op1"]')
+    check("an answer picked as a file opens in its thread; nothing asks to replace the skill, and the skill is as it was",
+          page.locator("#thread").is_visible() and page.locator("#dialog-root .dialog").count() == 0 and units(page) == before)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("after a reload the imported list is still there, and so is the skill", page.locator("#zone-changes .op-card").count() == 0 and units(page) == before and "有改动清单" in page.locator("#talk .suggestion").first.inner_text(), page.locator("#talk .suggestion").first.inner_text())
+    (FIX / "tmp.answer.json").write_text(json.dumps(json.loads(answer)["answer"]), encoding="utf-8")
+    give(page, "tmp.answer.json")
+    check("an answer alone, given again, is recognised and refused as already there", problem_says(page, "已经导入"))
+    context.close()
+
+
 def test_help_covers_tidy(browser):
     context = new_context(browser)
     page = open_page(context)
@@ -1433,7 +1553,7 @@ def test_help_covers_tidy(browser):
 
 
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_help_covers_tidy]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

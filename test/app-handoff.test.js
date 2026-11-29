@@ -60,3 +60,33 @@ test('the file is named after the skill and the handoff, and the turns that trav
   const t = { ...addAssistantTurn(thread(), { text: '改好了', at: 'x', csId: 'cs1', ms: 5 }), turns: [...addAssistantTurn(thread(), { text: '改好了', at: 'x', csId: 'cs1', ms: 5 }).turns, { role: 'assistant', error: 'failed', at: 'y' }, { role: 'assistant', text: '', at: 'z' }] };
   assert.deepEqual(turnsOf(t), [{ role: 'user', text: SUGGESTION.text }, { role: 'assistant', text: '改好了' }]);
 });
+
+// ---- taking an answer back ----
+test('an answer goes to the thread whose handoff it names; a pasted reply to the thread the person is in', async () => {
+  const { takeFor, withAnswer } = await import('../app/handoff.js');
+  const a = withHandoff({ ...thread(), id: 'ta' }, { id: 'haaaaaaaa', at: 'T1' });
+  const b = withHandoff(withHandoff({ ...thread(), id: 'tb' }, { id: 'hbbbbbbb1', at: 'T2' }), { id: 'hbbbbbbb2', at: 'T3' });
+  const plain = { ...thread(), id: 'tc' };
+  const threads = [a, b, plain];
+  const reply = { say: 'x', ops: [] };
+  assert.deepEqual(takeFor(threads, { handoffId: 'haaaaaaaa', reply }, 'tb'), { thread: a, handoffId: 'haaaaaaaa' });
+  assert.deepEqual(takeFor(threads, { handoffId: 'hbbbbbbb1', reply }, null), { thread: b, handoffId: 'hbbbbbbb1' }, 'an earlier handoff of the same thread still counts');
+  assert.deepEqual(takeFor(threads, { handoffId: null, reply }, 'tb'), { thread: b, handoffId: 'hbbbbbbb2' }, 'a pasted reply answers the latest handoff');
+  assert.deepEqual(takeFor(threads, { handoffId: 'hzzzzzzzz', reply }, 'ta'), { problem: 'unknown_handoff' });
+  assert.deepEqual(takeFor(threads, { handoffId: null, reply }, 'tc'), { problem: 'no_open_handoff' });
+  assert.deepEqual(takeFor(threads, { handoffId: null, reply }, null), { problem: 'no_open_handoff' });
+  for (const state of ['landed', 'dropped', 'exported']) assert.deepEqual(takeFor([{ ...a, state }], { handoffId: 'haaaaaaaa', reply }, 'ta'), { problem: 'thread_closed' }, state);
+  const taken = withAnswer(a, 'haaaaaaaa', 'T9');
+  assert.deepEqual(handoffState(taken), { id: 'haaaaaaaa', at: 'T1', answered: true, count: 1 });
+  assert.deepEqual(takeFor([taken], { handoffId: 'haaaaaaaa', reply }, 'ta'), { problem: 'already_taken' });
+  assert.deepEqual(takeFor([taken], { handoffId: null, reply }, 'ta'), { problem: 'no_open_handoff' });
+  // threads Claude started, and restores, never take one
+  assert.deepEqual(takeFor([{ ...a, kind: 'tidy' }], { handoffId: 'haaaaaaaa', reply }, 'ta'), { problem: 'unknown_handoff' });
+  assert.deepEqual(takeFor([{ ...a, restores: 'h1:x' }], { handoffId: 'haaaaaaaa', reply }, 'ta'), { problem: 'unknown_handoff' });
+});
+
+test('only the latest handoff keeps its prints, so a thread does not grow with every handoff', async () => {
+  let t = withHandoff(thread(), { id: 'h1', at: 'T1', prints: { a: 'x' } });
+  t = withHandoff(t, { id: 'h2', at: 'T2', prints: { a: 'y' } });
+  assert.deepEqual(t.handoffs, [{ id: 'h1', at: 'T1' }, { id: 'h2', at: 'T2', prints: { a: 'y' } }]);
+});

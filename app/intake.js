@@ -3,6 +3,7 @@
 
 import { TEXT_EXTENSIONS } from '../core/graph.js';
 import { BUNDLE_FORMAT } from '../core/bundle.js';
+import { ANSWER_FORMAT } from '../core/handoff.js';
 import { T } from './text.js';
 
 const MAX_TOTAL = 8 * 1024 * 1024;
@@ -58,7 +59,7 @@ function commonDir(dirs) {
 }
 
 /**
- * Returns { ok: true, kind: "files", files, notes } | { ok: true, kind: "bundle", text, notes }
+ * Returns { ok: true, kind: "files", files, notes } | { ok: true, kind: "bundle", text, notes } | { ok: true, kind: "answer", text, notes }
  *       | { ok: false, code: "empty" | "no_skill" | "too_big", message }.
  */
 export function readEntries(entries) {
@@ -67,7 +68,13 @@ export function readEntries(entries) {
 
   if (all.length === 1 && extension(all[0].path).toLowerCase() === 'json') {
     const text = decode(all[0].bytes);
-    try { if (text && JSON.parse(text).format === BUNDLE_FORMAT) return { ok: true, kind: 'bundle', text, notes: [] }; } catch { /* not a bundle */ }
+    try {
+      const found = text ? JSON.parse(text) : null;
+      const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+      // An answer from a conversation — alone, or riding in the bundle it answers — is never a skill to open.
+      if (isObject(found) && (found.format === ANSWER_FORMAT || isObject(found.answer))) return { ok: true, kind: 'answer', text, notes: [] };
+      if (isObject(found) && found.format === BUNDLE_FORMAT) return { ok: true, kind: 'bundle', text, notes: [] };
+    } catch { /* not a bundle */ }
   }
 
   const skillDirs = all.filter(e => basename(e.path) === 'SKILL.md').map(e => dirname(e.path));

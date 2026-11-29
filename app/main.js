@@ -17,8 +17,9 @@ import { findSignals } from '../core/index.js';
 import { whereOf } from './viewmodel.js';
 import { checkCap, withCap } from './budget.js';
 import { trashList, trashKey, restoreDraft, restoredKeys } from './trash.js';
-import { canHandOff, handoffState, handoffText, handoffFilename, turnsOf, withHandoff } from './handoff.js';
-import { makeHandoff } from '../core/index.js';
+import { canHandOff, handoffState, handoffText, handoffFilename, turnsOf, withHandoff, withAnswer, takeFor, printsOf, printsFor } from './handoff.js';
+import { makeHandoff, takeAnswer } from '../core/index.js';
+import { adoptReply } from './analysis.js';
 import { stampChangeSet } from '../core/index.js';
 import { renderChanges } from './changes.js';
 import { skillFiles, archive, exportAccepted, save, safeName } from './pack.js';
@@ -175,6 +176,39 @@ async function runAnalysis(s, thread, text) {
   persist();
 }
 
+// ---------- an answer back from a conversation ----------
+/** Say why an answer was not taken: in the open panel, or in a dialog when no thread is on screen. */
+function answerProblem(text) {
+  const s = state.get();
+  if (s.panel && s.panel.threadId === s.threadId) { state.set({ panel: { ...s.panel, problem: text } }); return false; }
+  openDialog({ title: T.handoff.take, content: [h('p', { class: 'handoff-problem', role: 'alert' }, text),
+    h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.cap.close))] });
+  return false;
+}
+/**
+ * Take what a conversation sent back — a file's text or pasted text — into the thread it answers.
+ * It is read like any reply (adoptReply): the page decides the list's source and stamps, validates
+ * it, and nothing lands without review. The workspace is never replaced. Returns true when taken.
+ */
+function importAnswer(text) {
+  const s = state.get();
+  if (s.running) return answerProblem(T.handoff.problems.busy);
+  let taken;
+  try { taken = takeAnswer(text); }
+  catch (e) { return answerProblem(/too large/.test(e.message) ? T.handoff.problems.too_large : T.handoff.problems.not_answer(e.message)); }
+  const found = takeFor(s.threads, taken, s.threadId);
+  if (found.problem) return answerProblem(T.handoff.problems[found.problem]);
+  const at = new Date().toISOString();
+  const result = adoptReply({ ws: s.ws, thread: found.thread, reply: taken.reply, via: 'conversation', prints: printsFor(found.thread, found.handoffId) });
+  if (result.outcome === 'not_a_reply') return answerProblem(T.handoff.problems.not_a_reply);
+  const today = at.slice(0, 10);
+  const candidates = result.noticed.length ? reconcile(s.candidates, fromNoticed(result.ws, result.noticed, today), { ws: result.ws, today }) : s.candidates;
+  closeDialog();
+  state.set({ ws: result.ws, threads: putThread(s.threads, withAnswer(result.thread, found.handoffId, at)), candidates, threadId: found.thread.id, panel: null });
+  persist();
+  return true;
+}
+
 const talk = createTalk(threadRoot, {
   back: () => state.set({ threadId: null, panel: null }),
   analyse: () => analyse(null),
@@ -193,11 +227,22 @@ const talk = createTalk(threadRoot, {
     const now = new Date().toISOString();
     const text = makeHandoff(s.ws, { id, suggestion: { id: thread.suggestionId, text: thread.turns[0].text }, turns: turnsOf(thread), draftId: thread.csId || null, now, tool: 'skill-manager' });
     const filename = handoffFilename(s.ws, id);
-    state.set(withThread(s, withHandoff(thread, { id, at: now })));          // remembered whether or not the file gets saved: a pasted reply needs it
+    state.set(withThread(s, withHandoff(thread, { id, at: now, prints: printsOf(s.ws) })));   // remembered whether or not the file gets saved: a pasted reply needs it
     persist();
     let saved = 'unavailable';
     try { saved = await save(downloads, { filename, data: text }); } catch { /* shown in the panel */ }
-    state.set({ panel: { threadId: thread.id, saved, filename, mode: saved === 'saved' ? 'skill' : 'plain', problem: '' } });
+    state.set({ panel: { threadId: thread.id, kind: 'export', saved, filename, mode: saved === 'saved' ? 'skill' : 'plain', problem: '' } });
+  },
+  openTake() {
+    const s = state.get();
+    state.set({ panel: s.panel && s.panel.threadId === s.threadId ? null : { threadId: s.threadId, kind: 'take', problem: '' } });
+  },
+  takeAnswer: text => importAnswer(text),
+  async takeAnswerFile(file) {
+    if (file.size > 20_000_000) return answerProblem(T.handoff.problems.too_large);
+    let text;
+    try { text = await file.text(); } catch { return answerProblem(T.handoff.problems.unreadable); }
+    importAnswer(text);
   },
   handoffMode(mode) { const p = state.get().panel; if (p) state.set({ panel: { ...p, mode: mode === 'plain' ? 'plain' : 'skill' } }); },
   async copyHandoff(text, button) { if (!(await copyText(text, button))) offerCopies('unavailable', [{ name: T.handoff.copy, text }]); },
@@ -694,6 +739,7 @@ async function take(getEntries) {
   const read = readEntries(got);
   if (!read.ok) return refuse(read.message);
   let ws;
+  if (read.kind === 'answer') { closeDialog(); importAnswer(read.text); return; }                  // an answer goes to its thread; it never replaces the skill
   try { ws = read.kind === 'bundle' ? importBundle(read.text) : openWorkspace({ files: read.files }); }
   catch (e) { return refuse(T.intake.broken(e.message)); }
   if (!ws.tree.children.length) return refuse(T.intake.empty);

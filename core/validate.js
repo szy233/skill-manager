@@ -16,7 +16,8 @@ const HEADING = /^#{1,6}\s/;
 const inside = n => { const out = []; walk(n, c => out.push(c)); return out; };
 
 /** What a unit looked like when an op was written against it. */
-const printOf = n => sha1Hex(n.kind + '\n' + (n.text != null ? n.text : n.name)).slice(0, 12);
+/** A short fingerprint of a node as it is now: what an op's `seen` stamps hold. */
+export const printOf = n => sha1Hex(n.kind + '\n' + (n.text != null ? n.text : n.name)).slice(0, 12);
 
 /** 'unbalanced_fence', 'structure_in_text', or null: what is wrong with a piece of new text. */
 function textProblem(text, allowHeadings) {

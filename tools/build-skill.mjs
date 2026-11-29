@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 const ROOT = resolve(import.meta.dirname, '..');
 const NAME = 'skill-manager';
 // What sm.mjs loads at run time; everything else comes in through their imports.
-const ENTRIES = ['core/index.js', 'app/prompt.js', 'app/viewmodel.js'];
+const ENTRIES = ['core/index.js', 'app/prompt.js', 'app/viewmodel.js', 'app/analysis.js'];
 const IMPORT = /^\s*(?:import|export)\s[^'"]*?from\s+['"](\.[^'"]+)['"]/gm;
 
 const lib = new Set();

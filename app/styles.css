@@ -482,3 +482,7 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .handoff-modes button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 #handoff-text { width: 100%; font: 13px/1.5 var(--mono, ui-monospace, monospace); padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); resize: vertical; }
 .handoff-problem { color: var(--near); }
+.handoff-take-title { font-size: 14px; margin-top: var(--s2); }
+.handoff-file { font-size: 13px; color: var(--ink-2); }
+#paste-answer { width: 100%; font: 13px/1.5 var(--mono, ui-monospace, monospace); padding: var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); resize: vertical; }
+.turn-via { margin-left: var(--s2); font-size: 12px; }
