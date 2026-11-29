@@ -3,12 +3,19 @@
 // conversation and a repository, and whoever opens it uses the registry inside it.
 
 import { openWorkspace } from './workspace.js';
+import { reviveChangeSet } from './changeset.js';
 
 export class BundleError extends Error {
   constructor(message) { super(message); this.name = 'BundleError'; }
 }
 
 export const BUNDLE_FORMAT = 'skill-bubble/bundle@1';
+
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isRegistry = r => isObject(r) && isObject(r.nodes) && Object.values(r.nodes).every(isObject);
+/** A relative path with no empty, "." or ".." segment: it cannot leave the folder it is written into. */
+const isSafePath = p => typeof p === 'string' && p !== '' && !p.startsWith('/') && !/^[A-Za-z]:/.test(p) &&
+  p.split(/[\\/]/).every(seg => seg !== '' && seg !== '.' && seg !== '..');
 
 function toBase64(bytes) {
   let s = '';
@@ -41,14 +48,21 @@ export function importBundle(text, { today } = {}) {
   if (!b.files || typeof b.files !== 'object' || Array.isArray(b.files)) throw new BundleError('the bundle has no files');
   const files = new Map();
   for (const [path, f] of Object.entries(b.files)) {
+    if (!isSafePath(path)) throw new BundleError(`the bundle names a file outside the workspace: ${JSON.stringify(path)}`);
     if (f && typeof f.text === 'string') files.set(path, f.text);
     else if (f && typeof f.base64 === 'string') {
       try { files.set(path, fromBase64(f.base64)); } catch { throw new BundleError(`the bundle's copy of ${path} is damaged`); }
     } else throw new BundleError(`the bundle's entry for ${path} has neither text nor bytes`);
   }
-  const list = v => (Array.isArray(v) ? v : []);
-  return openWorkspace({
-    files, config: b.config || undefined, registry: b.registry || undefined, today,
-    changeSets: list(b.changeSets), history: list(b.history), trash: list(b.trash),
-  });
+  if (b.registry != null && !isRegistry(b.registry)) throw new BundleError('the bundle\'s ID registry is damaged');
+  const list = v => (Array.isArray(v) ? v : []).filter(isObject);
+  try {
+    return openWorkspace({
+      files, config: b.config || undefined, registry: b.registry || undefined, today,
+      changeSets: list(b.changeSets).map(reviveChangeSet), history: list(b.history), trash: list(b.trash),
+    });
+  } catch (e) {
+    if (e && e.name === 'ConfigError') throw new BundleError(`the bundle's config is damaged: ${e.message}`);
+    throw e;
+  }
 }

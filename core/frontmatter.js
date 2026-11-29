@@ -18,6 +18,7 @@ function unquote(v) {
 export function parseFrontmatter(text) {
   const none = { meta: {}, spans: {}, bodyStart: 0 };
   const lines = text.split('\n').map(strip);
+  if (lines[0].startsWith('\ufeff')) lines[0] = lines[0].slice(1);
   if (lines[0].trim() !== '---') return none;
   const end = lines.indexOf('---', 1);
   if (end < 0) return none;

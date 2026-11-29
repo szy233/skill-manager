@@ -53,7 +53,8 @@ export function newSid(pid, taken) {
   return sid;
 }
 
-const wordSet = txt => new Set(txt.split(' ').filter(Boolean));
+// Words for the cheap first comparison: each CJK character is one, as in countWords.
+const wordSet = txt => new Set(txt.match(/[\u4e00-\u9fff]|[^\s\u4e00-\u9fff]+/gu) || []);
 function overlap(a, b) {
   let shared = 0;
   for (const w of a) if (b.has(w)) shared++;
@@ -95,12 +96,16 @@ export function bind(tree, registry, { today, pins = [] } = {}) {
     const k = `${x.skill}\u0000${x.n.kind}\u0000${x.fp}`;
     if (byFp.has(k)) byFp.get(k).push(pid); else byFp.set(k, [pid]);
   }
+  // Entries still at their own location go first, so that of two identical units the one that
+  // stayed keeps its ID and the other is free to be found missing.
+  const sameText = e => (byFp.get(`${e.skill}\u0000${e.kind}\u0000${e.fp}`) || []).filter(p => !pidToSid.has(p));
+  for (const [sid, e] of live) {
+    if (!usedSids.has(sid) && e.status !== 'orphan' && sameText(e).includes(e.key)) take(e.key, sid, 'untouched');
+  }
   for (const [sid, e] of live) {
     if (usedSids.has(sid)) continue;
-    const cands = (byFp.get(`${e.skill}\u0000${e.kind}\u0000${e.fp}`) || []).filter(p => !pidToSid.has(p));
-    if (!cands.length) continue;
-    const pid = cands.includes(e.key) ? e.key : cands[0];
-    take(pid, sid, pid === e.key ? 'untouched' : 'moved');
+    const cands = sameText(e);
+    if (cands.length) take(cands[0], sid, cands[0] === e.key ? 'untouched' : 'moved');
   }
   // 2. same location. An orphan has no location any more: whatever now sits there is another node.
   for (const [sid, e] of live) {
@@ -163,9 +168,9 @@ export function bind(tree, registry, { today, pins = [] } = {}) {
  * Rewrite every node ID, and every reference, to stable IDs. A block has no registry entry: its ID is
  * its nearest anchored ancestor's sid plus its own suffix. Returns the index of nodes by their new ID.
  */
-export function remap(tree, pidToSid) {
+export function remap(tree, pidToSid, reserved = []) {
   const newId = new Map();
-  const used = new Set(pidToSid.values());
+  const used = new Set([...pidToSid.values(), ...reserved]);     // a block never takes an ID the registry holds, live or not
   (function visit(n, anchorPid, anchorSid) {
     const pid = n.id;
     let sid;

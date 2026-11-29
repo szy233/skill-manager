@@ -12,7 +12,6 @@ export class ApplyError extends Error {
 }
 
 const LIST_MARKER = /^([-*]|\d+\.)\s/;
-const basename = path => path.split('/').pop();
 const textLines = t => t.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '').split('\n');
 const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -28,6 +27,37 @@ const closeFile = f => f.lines.map((l, i) => l.t + (i < f.lines.length - 1 && l.
 
 /** The term as a whole word: not flanked by a letter, digit or underscore. */
 export const termPattern = term => new RegExp('(?<![A-Za-z0-9_])' + escapeRegex(term) + '(?![A-Za-z0-9_])', 'g');
+
+/**
+ * Every place a rename would change: one entry per line that holds the term, with the node that owns
+ * the line. Only the body of files that belong to a skill is scanned, never records; of the
+ * frontmatter only the description's value counts (entry.description is then true).
+ * validate judges a rename by exactly this list, and applyOps edits exactly these lines.
+ */
+export function renameScan(ws, from) {
+  const re = termPattern(from);
+  const has = s => { re.lastIndex = 0; return re.test(s); };
+  const hits = [];
+  walk(ws.tree, container => {
+    if (container.kind !== 'skill' && container.kind !== 'file') return;
+    const path = container.file;
+    const text = ws.files.get(path);
+    if (typeof text !== 'string' || !path.endsWith('.md') || container.layer === 'record') return;
+    const owner = ln => {
+      let n = container;
+      for (let next = n; next; ) {
+        n = next;
+        next = n.children.find(c => c.file === path && c.bkind !== 'frontmatter' && c.lines[0] <= ln && ln <= c.lines[1]);
+      }
+      return n;
+    };
+    const desc = container.children.find(c => c.bkind === 'frontmatter');
+    if (desc && has(desc.text)) hits.push({ path, node: desc, description: true });
+    const { bodyStart } = parseFrontmatter(text);
+    text.split('\n').forEach((line, i) => { if (i >= bodyStart && has(line)) hits.push({ path, index: i, node: owner(i + 1) }); });
+  });
+  return hits;
+}
 
 /**
  * Apply ops to the workspace's files.
@@ -90,7 +120,7 @@ export function applyOps(ws, ops) {
     else {
       const own = parent.children.filter(c => c.file === parent.file && isUnit(c) && c.kind !== 'section' && c.bkind !== 'frontmatter');
       if (own.length) { previous = own[own.length - 1]; after = previous.span[1]; }
-      else after = parent.kind === 'section' || /^#{1,6}\s/.test(f.lines[parent.lines[0] - 1].t) ? parent.lines[0] : parseFrontmatter(f.original).bodyStart;
+      else after = parent.untitled ? parseFrontmatter(f.original).bodyStart : parent.lines[0];   // no title line: the top of the body
     }
     const body = textLines(newText);
     const adjacent = previous && previous.bkind === 'item' && LIST_MARKER.test(body[0]);
@@ -101,22 +131,30 @@ export function applyOps(ws, ops) {
     marks.push({ path: parent.file, edit });
   };
 
-  // rename_term first: it changes words, never line counts.
+  // rename_term first: it changes words, never line counts. The replacement is inserted as it is
+  // written (a "$" in it means a dollar sign), and every anchored unit it changes is pinned.
+  const rewrittenDirectly = new Set(ops.filter(o => o.op === 'rewrite').map(o => resolveId(ws, o.target)).filter(Boolean));
+  const descriptions = new Map();                     // description node → its text after every rename
   for (const op of ops.filter(o => o.op === 'rename_term')) {
     if (!op.from) continue;
+    const to = op.to ?? '';
+    if (/[\r\n]/.test(op.from + to)) throw new ApplyError('bad_term', 'a term cannot hold a line break', op.id);
     const re = termPattern(op.from);
-    for (const [path, text] of ws.files) {
-      if (typeof text !== 'string' || !path.endsWith('.md') || ws.config.records.includes(basename(path))) continue;
-      const fm = parseFrontmatter(text);
-      const desc = fm.spans.description;
-      const hit = text.split('\n').some((l, i) => (i >= fm.bodyStart || (desc && i + 1 >= desc[0] && i + 1 <= desc[1])) && (re.lastIndex = 0, re.test(l)));
-      if (!hit) continue;
-      const f = fileOf(path);
-      f.lines.forEach((l, i) => {
-        if (i >= fm.bodyStart || (desc && i + 1 >= desc[0] && i + 1 <= desc[1])) l.t = l.t.replace(re, op.to ?? '');
-      });
-      f.renamed = true;
+    for (const hit of renameScan(ws, op.from)) {
+      if (hit.description) {
+        descriptions.set(hit.node, (descriptions.get(hit.node) ?? hit.node.text).replace(re, () => to));
+        continue;
+      }
+      const f = fileOf(hit.path);
+      f.lines[hit.index].t = f.lines[hit.index].t.replace(re, () => to);
+      if (isAnchored(hit.node) && hit.node.kind !== 'file' && hit.node.kind !== 'skill') {
+        const first = f.lines[(hit.node.span ? hit.node.span[0] : hit.node.lines[0]) - 1];
+        (first.pins = first.pins || new Set()).add(hit.node.id);
+      }
     }
+  }
+  for (const [node, text] of descriptions) {
+    if (!rewrittenDirectly.has(node)) fileOf(node.file).edits.push({ start: node.span[0], end: node.span[1], body: [descriptionLine(text)], lead: 0 });
   }
 
   for (const op of ops) {
@@ -133,6 +171,7 @@ export function applyOps(ws, ops) {
   }
 
   const files = new Map();
+  const renamePins = [];
   for (const [path, f] of open) {
     // Sorted top to bottom. An insertion sits between two lines (end = start - 1), so it collides
     // with a replaced range only when it falls strictly inside it.
@@ -162,7 +201,10 @@ export function applyOps(ws, ops) {
       else if (blankAt(i) && i > 0 && blankAt(i - 1)) f.lines.splice(i, 1);
     }
     if (f.seamAtEnd && f.lines.length > 1 && blankAt(f.lines.length - 1)) f.lines.pop();
-    f.lines.forEach((l, i) => { if (l.edit) l.edit.line = i + 1; });
+    f.lines.forEach((l, i) => {
+      if (l.edit) l.edit.line = i + 1;
+      if (l.pins) for (const sid of l.pins) renamePins.push({ sid, path, line: i + 1 });
+    });
     const text = closeFile(f);
     if (text !== f.original) files.set(path, text);
   }
@@ -172,5 +214,6 @@ export function applyOps(ws, ops) {
     if (edit.pin) pins.push({ sid: edit.pin, path, line: edit.line });
     else added.push({ opId: edit.opId, path, line: edit.line });
   }
+  for (const p of renamePins) if (!pins.some(x => x.sid === p.sid)) pins.push(p);
   return { files, pins, added, removed };
 }

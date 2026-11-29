@@ -28,7 +28,7 @@ test('landing applies the accepted ops and keeps every ID on its unit', () => {
   assert.deepEqual([landed.registry.nodes['d.skill/steps#3'].retired, landed.registry.nodes['d.skill/steps#3'].by], ['2026-01-02', 'cs1']);
   assert.deepEqual(landed.bindReport.orphaned, []);
   assert.equal(landed.bindReport.new.length, 1);
-  assert.deepEqual(landed.trash, [{ sid: 'd.skill/steps#3', path: S, text: '3. Third step, not a shortcut.', date: '2026-01-02', by: 'cs1' }]);
+  assert.deepEqual(landed.trash, [{ sid: 'd.skill/steps#3', path: S, text: '3. Third step, not a shortcut.', date: '2026-01-02', by: 'cs1', entry: 'h1' }]);
   assert.equal(landed.files.get(L), before.files.get(L));
   assert.deepEqual(landed.history.map(h => [h.id, h.changeSet, h.date, h.source, h.applied, h.undone]), [['h1', 'cs1', '2026-01-02', 'human', ['op1', 'op2', 'op3'], null]]);
   assert.equal(landed.changeSets[0].status, 'landed');
@@ -57,11 +57,13 @@ test('undo restores every file byte for byte, and the registry', () => {
   assert.throws(() => undo(back, 'h9', { today: '2026-01-03' }), e => e.code === 'unknown_entry');
 });
 
-test('a later landing on the same file blocks the earlier undo', () => {
+test('undo is newest first, and refuses a file edited outside the tool', () => {
   const landed = land(start());
   const later = applyChangeSet({ ...landed, changeSets: [...landed.changeSets, csOf([rw('d.skill/steps#1', '1. Read the limits.')], 'cs2')] }, 'cs2',
                                { decisions: { op1: 'accept' }, today: '2026-01-04', entryId: 'h2' });
-  assert.throws(() => undo(later, 'h1', { today: '2026-01-05' }), e => e.code === 'changed_since' && e.paths[0] === S);
+  assert.throws(() => undo(later, 'h1', { today: '2026-01-05' }), e => e.code === 'later_entry');
+  const handEdited = openWorkspace({ ...landed, files: new Map(landed.files).set(S, landed.files.get(S) + '\nAn edit made outside the tool.\n'), today: '2026-01-04' });
+  assert.throws(() => undo(handEdited, 'h1', { today: '2026-01-05' }), e => e.code === 'changed_since' && e.paths[0] === S);
   const peeled = undo(undo(later, 'h2', { today: '2026-01-05' }), 'h1', { today: '2026-01-05' });
   assert.equal(peeled.files.get(S), demoFiles().get(S));
 });

@@ -3,12 +3,59 @@
 // text it changes, and whether its ops get in each other's way. A model's word is taken for none of it.
 
 import { resolveId } from './workspace.js';
-import { applyOps, termPattern } from './splice.js';
-import { measureBudgets, walk, isUnit } from './graph.js';
+import { applyOps, renameScan } from './splice.js';
+import { measureBudgets, walk } from './graph.js';
+import { sha1Hex } from './sha1.js';
 import { OPS } from './changeset.js';
 
 const hasText = s => typeof s === 'string' && s.trim() !== '';
 const WHOLE = new Set(['root', 'skill', 'file', 'script']);
+const FENCE = /^\s*```/;
+const HEADING = /^#{1,6}\s/;
+const inside = n => { const out = []; walk(n, c => out.push(c)); return out; };
+
+/** What a unit looked like when an op was written against it. */
+const printOf = n => sha1Hex(n.kind + '\n' + (n.text != null ? n.text : n.name)).slice(0, 12);
+
+/** 'unbalanced_fence', 'structure_in_text', or null: what is wrong with a piece of new text. */
+function textProblem(text, allowHeadings) {
+  let open = false, heading = false;
+  for (const line of text.split('\n')) {
+    if (FENCE.test(line)) open = !open;
+    else if (!open && HEADING.test(line)) heading = true;
+  }
+  if (open) return 'unbalanced_fence';                 // it would swallow everything after it
+  return heading && !allowHeadings ? 'structure_in_text' : null;
+}
+
+/**
+ * Record, on each op, a fingerprint of the units it names as they are now. A set stamped when it was
+ * written is void later if those units have changed or if other text has moved into their place.
+ */
+export function stampChangeSet(ws, cs) {
+  return {
+    ...cs,
+    ops: cs.ops.map(op => {
+      const seen = {};
+      for (const key of ['target', 'into', 'parent']) {
+        const n = resolveId(ws, op[key]);
+        if (n) seen[key] = printOf(n);
+      }
+      return { ...op, seen };
+    }),
+  };
+}
+
+/** IDs of protected nodes of `before` that are missing, no longer protected, or different in `after`. */
+export function protectedDrift(before, after) {
+  const out = [];
+  walk(before.tree, n => {
+    if (n.layer !== 'protected' || (n.text == null && n.kind !== 'section')) return;
+    const m = after.byId.get(n.id);
+    if (!m || m.layer !== 'protected' || m.text !== n.text || m.name !== n.name) out.push(n.id);
+  });
+  return out;
+}
 
 /**
  * Check one change set against a workspace.
@@ -24,21 +71,29 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
     if (!n && typeof id === 'string' && id) invalid.add(id);
     return n;
   };
-  const inside = n => { const ids = []; walk(n, c => ids.push(c.id)); return ids; };
 
   const claimed = new Set();        // node ids an earlier op edits or removes
   const cut = new Set();            // node ids an earlier op removes
   const positions = new Set();      // node ids an earlier op inserts after
-  const rippleSources = new Set();
+  const changed = new Set();        // node ids whose text changes or goes: what ripple looks at
 
   const ops = cs.ops.map(op => {
     const out = { id: op.id, status: 'ok', issues: [], units: [] };
     const stop = (status, code, detail) => { out.status = status; out.issues.push({ code, detail }); return out; };
+    const isRename = op.op === 'rename_term';
 
     // 1. shape
     if (!OPS.includes(op.op)) return stop('void', 'unknown_op', `unknown op "${op.op}"`);
-    if (['rewrite', 'merge', 'add'].includes(op.op) && !hasText(op.new_text)) return stop('void', 'missing_text', 'no new text');
-    if (op.op === 'rename_term' && !(hasText(op.from) && hasText(op.to))) return stop('void', 'missing_text', 'a rename needs both terms');
+    if (['rewrite', 'merge', 'add'].includes(op.op)) {
+      if (!hasText(op.new_text)) return stop('void', 'missing_text', 'no new text');
+      const problem = textProblem(op.new_text, op.op === 'add');
+      if (problem === 'unbalanced_fence') return stop('void', problem, 'the new text opens a code fence and never closes it');
+      if (problem) return stop('void', problem, 'the new text holds a heading; a unit cannot be turned into sections');
+    }
+    if (isRename) {
+      if (!(hasText(op.from) && hasText(op.to))) return stop('void', 'missing_text', 'a rename needs both terms');
+      if (/[\r\n]/.test(op.from + op.to)) return stop('void', 'bad_term', 'a term cannot hold a line break');
+    }
 
     // 2. the nodes it names
     const need = { rewrite: ['target'], retire: ['target'], merge: ['target', 'into'], add: ['parent'], move: ['target', 'parent'], rename_term: [] }[op.op];
@@ -47,36 +102,36 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
       named[key] = lookup(op[key]);
       if (!named[key]) return stop('void', 'unknown_id', `${key}: ${op[key] ?? '(none)'}`);
     }
-    const touched = [];
-    if (op.op === 'rename_term') {
-      const re = termPattern(op.from);
-      const has = s => { re.lastIndex = 0; return typeof s === 'string' && re.test(s); };
-      walk(ws.tree, n => {
-        if (n.layer === 'record' || n.kind === 'root' || n.kind === 'script') return;
-        if ((isUnit(n) && has(n.text)) || (n.kind === 'section' && has(n.name))) touched.push(n);
-      });
-    } else {
-      if (named.target) touched.push(named.target);
-      if (named.into) touched.push(named.into);
+    for (const key of need) {
+      if (op.seen && typeof op.seen[key] === 'string' && op.seen[key] !== printOf(named[key])) {
+        return stop('void', 'stale_target', `${op[key]} has changed since this op was written`);
+      }
     }
+    // A rename touches the node that owns each line it would change — the same scan the edit uses.
+    const touched = isRename ? [...new Set(renameScan(ws, op.from).map(h => h.node))] : [named.target, named.into].filter(Boolean);
     out.units = touched.map(n => n.id);
     const parent = named.parent || null;
     const unsupported =
-      touched.some(n => WHOLE.has(n.kind)) ||
+      (!isRename && touched.some(n => WHOLE.has(n.kind))) ||
       (parent && (parent.kind === 'root' || parent.kind === 'script' || parent.bkind === 'frontmatter')) ||
       (op.op === 'rewrite' && !named.target.span) || (op.op === 'merge' && !named.into.span) ||
       (['retire', 'merge', 'move'].includes(op.op) && named.target.bkind === 'frontmatter');
     if (unsupported) return stop('void', 'unsupported_target', 'this op cannot act on that node');
 
+    // Everything the op edits, removes or inserts beside: a removed section counts with all it holds.
+    const removed = ['retire', 'merge', 'move'].includes(op.op) ? inside(named.target) : [];
+    const scope = [...new Set([...touched, ...removed, ...(parent ? [parent] : [])])];
+
     // 3. records are not edited through ops
-    const scope = parent ? [...touched, parent] : touched;
     if (scope.some(n => n.layer === 'record')) return stop('void', 'record_target', 'records are written directly, not through a change set');
 
-    // 4. collisions with earlier ops in the same set (a rename runs first and never collides)
-    const isRename = op.op === 'rename_term';
-    const removes = ['retire', 'merge', 'move'].includes(op.op) ? inside(named.target) : [];
-    const edits = isRename ? [] : [...touched.map(n => n.id), ...removes];
-    if (edits.some(id => claimed.has(id)) || removes.some(id => positions.has(id)) || (parent && cut.has(parent.id))) {
+    // 4. collisions: with itself, then with earlier ops in the set (a rename runs first and never collides)
+    const removedIds = removed.map(n => n.id);
+    const edits = isRename ? [] : [...new Set([...touched.map(n => n.id), ...removedIds])];
+    if ((parent && removedIds.includes(parent.id)) || (op.op === 'merge' && removedIds.includes(named.into.id))) {
+      return stop('void', 'conflict', 'this op would place text inside what it removes');
+    }
+    if (edits.some(id => claimed.has(id)) || removedIds.some(id => positions.has(id)) || (parent && cut.has(parent.id))) {
       return stop('void', 'conflict', 'an earlier op in this set already changes or removes this text');
     }
 
@@ -89,14 +144,17 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
       out.issues.push({ code: 'guarded', detail: 'changes here wait for the owner' });
     }
 
-    edits.forEach(id => { claimed.add(id); rippleSources.add(id); });
-    removes.forEach(id => cut.add(id));
-    if (parent && !isRename) positions.add(parent.id);
+    // An op the person rejected stands aside: it does not block the ops it would have collided with.
+    if (!(decisions && decisions[op.id] === 'reject')) {
+      edits.forEach(id => { claimed.add(id); changed.add(id); });
+      removedIds.forEach(id => cut.add(id));
+      if (parent && !isRename) positions.add(parent.id);
+    }
     return out;
   });
 
   // ids named outside ops
-  const mentioned = new Set(rippleSources);
+  const mentioned = new Set(changed);
   for (const id of cs.check) { const n = lookup(id); if (n) mentioned.add(n.id); }
   for (const b of cs.blocked) { const n = lookup(b.target); if (n) mentioned.add(n.id); }
 
@@ -121,11 +179,11 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
 
   // ripple: units that point at changed text and that the change set never mentions
   const ripple = [];
-  const holdsChanged = id => { const n = ws.byId.get(id); return n && n.kind === 'section' && inside(n).some(x => x !== id && rippleSources.has(x)); };
+  const holdsChanged = id => { const n = ws.byId.get(id); return n && n.kind === 'section' && inside(n).some(x => x.id !== id && changed.has(x.id)); };
   walk(ws.tree, n => {
     if (!n.refs || n.layer === 'record' || mentioned.has(n.id)) return;
     for (const r of n.refs) {
-      if (r.to !== null && (rippleSources.has(r.to) || holdsChanged(r.to))) ripple.push({ unit: n.id, to: r.to, type: r.type });
+      if (r.to !== null && (changed.has(r.to) || holdsChanged(r.to))) ripple.push({ unit: n.id, to: r.to, type: r.type });
     }
   });
 

@@ -75,7 +75,7 @@ export function buildGraph(files, config) {
                                                 expandFences: config.expandFences.includes('SKILL.md') });
     setLayers(skillMd, 'open', heads(skillPath));
     const skill = { id: short, name: basename(dir), kind: 'skill', title: skillMd.title, description: meta.description || '',
-                    file: skillPath, lines: skillMd.lines, layer: 'open', children: [] };
+                    file: skillPath, lines: skillMd.lines, untitled: skillMd.untitled === true, layer: 'open', children: [] };
     if (meta.description != null) {
       const span = parseFrontmatter(skillText).spans.description;
       skill.children.push({ id: `${short}:skill#description`, name: 'description', kind: 'block', bkind: 'frontmatter',

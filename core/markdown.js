@@ -84,7 +84,14 @@ export function parseBlocks(lines, { expandFences = false } = {}, offset = 0) {
       let j = i + 1;
       while (j < n && lines[j].trim() && !ITEM.test(lines[j]) && !/^(```|#|\|)/.test(lines[j].trimStart())) j++;
       // nested items and continuation lines (indented) belong to this item
-      while (j < n && /^( {2}|\t)/.test(lines[j]) && lines[j].trim()) j++;
+      while (j < n && /^( {2}|\t)/.test(lines[j]) && lines[j].trim()) {
+        if (isFenceLine(lines[j])) {                 // a closed fence stays whole, blank lines included
+          let k = j + 1;
+          while (k < n && !isFenceLine(lines[k])) k++;
+          if (k < n) { j = k + 1; continue; }
+        }
+        j++;
+      }
       out.push({ t: 'block', kind: 'item', text: lines.slice(i, j).join('\n'), start: offset + i + 1, end: offset + j });
       i = j;
       continue;

@@ -66,6 +66,7 @@ export function parseFile({ path, text, base, expandFences = false }) {
 
   const { meta, bodyStart } = parseFrontmatter(text);
   const lines = text.split('\n').map(stripCr);
+  if (lines[0].startsWith('\ufeff')) lines[0] = lines[0].slice(1);     // a byte-order mark is not part of the title
   for (let i = 0; i < bodyStart; i++) lines[i] = '';
 
   let root = null;
@@ -73,7 +74,7 @@ export function parseFile({ path, text, base, expandFences = false }) {
   const counters = new Map();
   const ensureRoot = () => {
     if (!root) {
-      root = node(base, fname, 'file', { title: fname, file: path, lines: [1, 1] });
+      root = node(base, fname, 'file', { title: fname, file: path, lines: [1, 1], untitled: true });
       stack = [[1, root]];
     }
   };
@@ -100,7 +101,10 @@ export function parseFile({ path, text, base, expandFences = false }) {
     ensureRoot();
     const parent = stack[stack.length - 1][1];
     const last = parent.children[parent.children.length - 1];
-    if (b.kind === 'prose' && last && last.bkind === 'prose') {       // consecutive prose is one unit
+    // Consecutive paragraphs are one unit — but only across blank lines: a rule line or a fence
+    // marker between them is not theirs, and a rewrite of the unit must not delete it.
+    const gapIsBlank = last && last.span && lines.slice(last.span[1], b.start - 1).every(l => !l.trim());
+    if (b.kind === 'prose' && last && last.bkind === 'prose' && gapIsBlank) {
       last.text += '\n\n' + b.text;
       last.lines[1] = b.end;
       last.span[1] = b.end;
@@ -114,7 +118,7 @@ export function parseFile({ path, text, base, expandFences = false }) {
       bkind: b.kind, file: path, lines: [b.start, b.end], text: b.text, span: [b.start, b.end], words: countWords(b.text),
     }));
   }
-  if (!root) root = node(base, fname, 'file', { title: fname, file: path, lines: [1, 1] });
+  if (!root) root = node(base, fname, 'file', { title: fname, file: path, lines: [1, 1], untitled: true });
   fixExtents(root);
   collapse(root);
   return { node: root, meta };

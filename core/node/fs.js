@@ -34,6 +34,9 @@ export async function readDir(dir) {
 /** Write every file of the map under `dir`, creating folders as needed. */
 export async function writeDir(dir, files) {
   for (const [path, value] of files) {
+    if (path.startsWith('/') || path.split(/[\\/]/).some(seg => seg === '' || seg === '.' || seg === '..')) {
+      throw new Error(`refusing to write ${JSON.stringify(path)}: it would land outside ${dir}`);
+    }
     const full = join(dir, path);
     await mkdir(dirname(full), { recursive: true });
     await writeFile(full, value);

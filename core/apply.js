@@ -1,6 +1,6 @@
 // Land a change set, and take a landing back. Landing is the only way skill text changes.
 
-import { validate } from './validate.js';
+import { validate, protectedDrift } from './validate.js';
 import { applyOps } from './splice.js';
 import { openWorkspace } from './workspace.js';
 
@@ -12,18 +12,32 @@ export class UndoError extends Error {
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
+const sameEntry = (a, b) => JSON.stringify({ ...a, seen: null }) === JSON.stringify({ ...b, seen: null });
+
+/** The registry entries a landing changed, as they were before it: { [sid]: entry | null (did not exist) }. */
+function registryPatch(before, after) {
+  const patch = {};
+  for (const sid of new Set([...Object.keys(before.nodes), ...Object.keys(after.nodes)])) {
+    const b = before.nodes[sid], a = after.nodes[sid];
+    if (!b) patch[sid] = null;
+    else if (!a || !sameEntry(a, b)) patch[sid] = structuredClone(b);
+  }
+  return patch;
+}
 
 /**
- * Apply the accepted ops of one change set and return the new workspace.
+ * Apply the accepted ops of one draft change set and return the new workspace.
  *   decisions      { [opId]: "accept" | "reject" } — an op with no "accept" is not applied
  *   ownerOk        ids of ops on guarded text the owner has approved
  *   allowGoverned  true only in the owner's own flow; a workspace whose config says landing: "export"
  *                  is otherwise never written
- * Throws LandError: unknown_changeset, export_only, cannot_land (with the verdict).
+ * Throws LandError: unknown_changeset, not_draft, export_only, cannot_land (with the verdict), and —
+ * should the checks above ever be wrong — protected_changed or guarded_changed, with nothing landed.
  */
 export function applyChangeSet(ws, csId, { decisions, ownerOk = [], allowGoverned = false, today = todayIso(), entryId } = {}) {
   const cs = ws.changeSets.find(c => c.id === csId);
   if (!cs) throw new LandError('unknown_changeset', `no change set ${csId} in this workspace`);
+  if (cs.status !== 'draft') throw new LandError('not_draft', `change set ${csId} is ${cs.status}; only a draft can land`);
   if (ws.config.landing === 'export' && !allowGoverned) {
     throw new LandError('export_only', 'this workspace is governed: export the change set and land it in its owner\'s flow');
   }
@@ -42,39 +56,54 @@ export function applyChangeSet(ws, csId, { decisions, ownerOk = [], allowGoverne
       delete e.orphaned;
     }
   }
-  const entry = {
-    id: entryId ?? `h${ws.history.length + 1}`, changeSet: cs.id, date: today, source: cs.source,
-    applied: ops.map(o => o.id),
-    before: Object.fromEntries([...changed.keys()].map(p => [p, ws.files.get(p)])),
-    after: Object.fromEntries(changed),
-    registryBefore: structuredClone(ws.registry),
-    undone: null,
-  };
-  return openWorkspace({
+  const id = entryId ?? `h${ws.history.length + 1}`;
+  const next = openWorkspace({
     files: new Map([...ws.files, ...changed]), config: ws.config, registry, today, pins,
     changeSets: ws.changeSets.map(c => (c.id === csId ? { ...c, status: 'landed' } : c)),
-    history: [...ws.history, entry],
-    trash: [...ws.trash, ...removed.map(r => ({ sid: r.sid, path: r.path, text: r.text, date: today, by: cs.id }))],
+    trash: [...ws.trash, ...removed.map(r => ({ sid: r.sid, path: r.path, text: r.text, date: today, by: cs.id, entry: id }))],
   });
+
+  // A second, independent look at the result. Neither should ever fire; if one does, nothing lands.
+  const drift = protectedDrift(ws, next);
+  if (drift.length) throw new LandError('protected_changed', `protected text would change: ${drift.join(', ')}`, verdict);
+  const guarded = ws.config.guarded.map(p => new RegExp(p));
+  const leaked = ownerOk.length ? [] : [...changed.keys()].filter(p => guarded.some(r => r.test(p)));
+  if (leaked.length) throw new LandError('guarded_changed', `guarded files would change without the owner's ok: ${leaked.join(', ')}`, verdict);
+
+  const entry = {
+    id, changeSet: cs.id, date: today, source: cs.source, applied: ops.map(o => o.id),
+    before: Object.fromEntries([...changed.keys()].map(p => [p, ws.files.get(p)])),
+    after: Object.fromEntries(changed),
+    registryPatch: registryPatch(ws.registry, next.registry),
+    undone: null,
+  };
+  return { ...next, history: [...ws.history, entry] };
 }
 
 /**
- * Take one landing back: its files return to exactly what they were, and so does the registry.
- * Throws UndoError: unknown_entry, already_undone, changed_since (a later landing changed the same file;
- * undo that one first).
+ * Take the newest landing back: its files return to exactly what they were, and so does the registry.
+ * Throws UndoError: unknown_entry, already_undone, later_entry (a newer landing is still in place;
+ * undo that one first), changed_since (a file was edited outside the tool after this landing).
  */
 export function undo(ws, entryId, { today = todayIso() } = {}) {
-  const entry = ws.history.find(h => h.id === entryId);
-  if (!entry) throw new UndoError('unknown_entry', `no history entry ${entryId}`);
+  const at = ws.history.findIndex(h => h.id === entryId);
+  if (at < 0) throw new UndoError('unknown_entry', `no history entry ${entryId}`);
+  const entry = ws.history[at];
   if (entry.undone) throw new UndoError('already_undone', `${entryId} was undone on ${entry.undone}`);
+  const later = ws.history.slice(at + 1).filter(h => !h.undone).map(h => h.id);
+  if (later.length) throw new UndoError('later_entry', `undo ${later.reverse().join(', ')} first: they landed after ${entryId}`);
   const drifted = Object.keys(entry.after).filter(p => ws.files.get(p) !== entry.after[p]);
   if (drifted.length) throw new UndoError('changed_since', `changed since ${entryId} landed: ${drifted.join(', ')}`, drifted);
 
+  const registry = structuredClone(ws.registry);
+  for (const [sid, before] of Object.entries(entry.registryPatch)) {
+    if (before === null) delete registry.nodes[sid];
+    else registry.nodes[sid] = structuredClone(before);
+  }
   return openWorkspace({
-    files: new Map([...ws.files, ...Object.entries(entry.before)]), config: ws.config,
-    registry: entry.registryBefore, today,
+    files: new Map([...ws.files, ...Object.entries(entry.before)]), config: ws.config, registry, today,
     changeSets: ws.changeSets.map(c => (c.id === entry.changeSet ? { ...c, status: 'draft' } : c)),
     history: ws.history.map(h => (h.id === entryId ? { ...h, undone: today } : h)),
-    trash: ws.trash.filter(t => !(t.by === entry.changeSet && t.date === entry.date)),
+    trash: ws.trash.filter(t => t.entry !== entryId),
   });
 }

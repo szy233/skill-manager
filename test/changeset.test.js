@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseModelReply, normalizeChangeSet, ReplyError } from '../core/changeset.js';
+import { parseModelReply, normalizeChangeSet, reviveChangeSet, ReplyError } from '../core/changeset.js';
 import { meta } from './helpers/cs.js';
 
 test('parseModelReply finds the JSON object inside fences or prose', () => {
@@ -29,8 +29,9 @@ test('ops keep only known fields and get ids in order', () => {
                    [{ id: 'op1', op: 'retire', target: 'a', why: '' }, { id: 'op2', op: 'rewrite', target: 'b', new_text: 't', why: 'w', loosens: true }]);
 });
 
-test('normalizing a change set again keeps its op ids and status', () => {
+test('reviving a stored change set keeps its op ids and status', () => {
   const once = normalizeChangeSet({ ops: [{ op: 'retire', target: 'a' }] }, meta());
   once.status = 'landed';
-  assert.deepEqual(normalizeChangeSet(once, meta()), once);
+  assert.deepEqual(reviveChangeSet(once), once);
+  assert.deepEqual(reviveChangeSet({ ops: 'x', status: 'landed' }).status, 'draft');
 });

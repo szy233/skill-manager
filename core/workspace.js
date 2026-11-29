@@ -19,7 +19,7 @@ export function openWorkspace({ files, config, registry, changeSets = [], histor
   const refStats = resolveRefs(tree, cfg);
   const reg = structuredClone(registry || emptyRegistry());
   const { pidToSid, report } = bind(tree, reg, { today, pins });
-  const byId = remap(tree, pidToSid);
+  const byId = remap(tree, pidToSid, Object.keys(reg.nodes));
   reg.nodes = Object.fromEntries(Object.entries(reg.nodes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   return {
     files: normalFiles, config: cfg, registry: reg, tree, byId,
