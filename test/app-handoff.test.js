@@ -70,7 +70,8 @@ test('an answer goes to the thread whose handoff it names; a pasted reply to the
   const threads = [a, b, plain];
   const reply = { say: 'x', ops: [] };
   assert.deepEqual(takeFor(threads, { handoffId: 'haaaaaaaa', reply }, 'tb'), { thread: a, handoffId: 'haaaaaaaa' });
-  assert.deepEqual(takeFor(threads, { handoffId: 'hbbbbbbb1', reply }, null), { thread: b, handoffId: 'hbbbbbbb1' }, 'an earlier handoff of the same thread still counts');
+  assert.deepEqual(takeFor(threads, { handoffId: 'hbbbbbbb1', reply }, null), { problem: 'superseded' }, 'the thread was handed off again: the answer to the earlier handoff was written for a conversation that has moved on');
+  assert.deepEqual(takeFor(threads, { handoffId: 'hbbbbbbb2', reply }, null), { thread: b, handoffId: 'hbbbbbbb2' });
   assert.deepEqual(takeFor(threads, { handoffId: null, reply }, 'tb'), { thread: b, handoffId: 'hbbbbbbb2' }, 'a pasted reply answers the latest handoff');
   assert.deepEqual(takeFor(threads, { handoffId: 'hzzzzzzzz', reply }, 'ta'), { problem: 'unknown_handoff' });
   assert.deepEqual(takeFor(threads, { handoffId: null, reply }, 'tc'), { problem: 'no_open_handoff' });
@@ -89,4 +90,9 @@ test('only the latest handoff keeps its prints, so a thread does not grow with e
   let t = withHandoff(thread(), { id: 'h1', at: 'T1', prints: { a: 'x' } });
   t = withHandoff(t, { id: 'h2', at: 'T2', prints: { a: 'y' } });
   assert.deepEqual(t.handoffs, [{ id: 'h1', at: 'T1' }, { id: 'h2', at: 'T2', prints: { a: 'y' } }]);
+});
+
+test('review: every problem takeFor can name has a sentence in the page', async () => {
+  const { T } = await import('../app/text.js');
+  for (const k of ['unknown_handoff', 'thread_closed', 'already_taken', 'no_open_handoff', 'superseded']) assert.ok(typeof T.handoff.problems[k] === 'string' && T.handoff.problems[k].length > 8, k);
 });

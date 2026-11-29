@@ -221,10 +221,11 @@ test('P5: history and trash of the wrong shape are dropped, and the count line d
 test('P5: patterns that can hang a regex are refused, ordinary ones pass', async () => {
   const { normalizeConfig, ConfigError } = await import('../core/config.js');
   const withGuard = p => () => normalizeConfig({ guarded: [p] });
-  for (const p of ['(a+)+$', '(a*)*b', '(a|aa)+$', '((ab)+c)*', '(?:x+)+y', '(\\d+)*z', '(a{1,9}){1,9}b', 'x'.repeat(201)]) {
+  for (const p of ['(a+)+$', '(a*)*b', '(a|aa)+$', '((ab)+c)*', '(?:x+)+y', '(\\d+)*z', '(a{1,9}){1,9}b', 'x'.repeat(201),
+    '(?:a|aa)+$', '(?<n>a|aa)+$', '(\\d|\\w)+!', '(?:[a-z]|x)*y', '(.|a)+b', '\\w*\\w*\\w*\\w*\\w*\\w*\\w*\\w*\\w*!']) {
     assert.throws(withGuard(p), e => e instanceof ConfigError, p);
   }
-  for (const p of ['^x/references/params\\.md$', '\\binvariant\\s+(\\d)', '^loop/(references/|CHANGELOG)', '^a/SKILL\\.md$', '(abc)+', '(a|b)+', '\\(a+\\)+', '[(a+)]+', 'a+b*c?', '(?<![A-Za-z0-9_])term(?![A-Za-z0-9_])', '^(?:docs|notes)/.+\\.md$']) {
+  for (const p of ['^x/references/limits\\.md$', '\\bsection\\s+(\\d)', '^docs/(guides/|CHANGES)', '^a/SKILL\\.md$', '(abc)+', '(a|b)+', '\\(a+\\)+', '[(a+)]+', 'a+b*c?', '(?<![A-Za-z0-9_])term(?![A-Za-z0-9_])', '^(?:docs|notes)/.+\\.md$']) {
     assert.doesNotThrow(withGuard(p), p);
   }
   assert.throws(() => normalizeConfig({ guarded: Array.from({ length: 51 }, (_, i) => `^f${i}$`) }), e => e instanceof ConfigError);
@@ -263,4 +264,35 @@ test('P5: a skill folder inside a skill is one skill', () => {
   assert.ok(inOuter.some(n => n.file === 'outer/examples/inner/notes.md'));
   assert.equal(ws.budgets.length, 2);
   assert.ok(outer.children.length >= 2);
+});
+
+test('P5 review: the scanner\'s refusal says what it saw, and a few open-ended repetitions in a row are still allowed', async () => {
+  const { normalizeConfig, canHang } = await import('../core/config.js');
+  assert.throws(() => normalizeConfig({ guarded: ['(?:a|aa)+$'] }), e => /overlap/.test(e.message));
+  assert.throws(() => normalizeConfig({ guarded: ['(a+)+$'] }), e => /repeated group that itself holds a repetition/.test(e.message));
+  assert.throws(() => normalizeConfig({ guarded: ['\\w*\\w*\\w*\\w*\\w*\\w*\\w*!'] }), e => /open-ended repetitions/.test(e.message));
+  for (const ok of ['^a.*b.*c$', '\\w+\\s+\\w+', '(?:docs|notes)+', '(ab|cd)*x', '(?<name>docs|notes)/.+']) assert.equal(canHang(ok), null, ok);
+});
+
+test('P5 review: a text of nothing but braces is refused quickly, not parsed a thousand ways', () => {
+  const started = performance.now();
+  assert.throws(() => parseModelReply('{'.repeat(80000) + '}'.repeat(80000)), e => e.name === 'ReplyError');
+  assert.throws(() => parseModelReply('x {a} '.repeat(20000)), e => e.name === 'ReplyError');
+  assert.ok(performance.now() - started < 1500, `${Math.round(performance.now() - started)} ms`);
+  const whole = '{"say":"ok","ops":[]}';
+  assert.deepEqual(parseModelReply('{not json} {nor this} ' + whole), JSON.parse(whole), 'a few false starts are still fine');
+});
+
+test('P5 review: what a reply says at length is clipped: a list is not a place to store megabytes', () => {
+  const big = 'x'.repeat(50000);
+  const cs = normalizeChangeSet({ understanding: big, ops: [{ op: 'rewrite', target: 'a#1', new_text: 'n', why: big, why_new: big }],
+    check: Array.from({ length: 500 }, (_, i) => `u#${i}`), remaining: Array.from({ length: 500 }, () => big),
+    blocked: Array.from({ length: 500 }, () => ({ target: 'a#1', why: big })), for_memory: Array.from({ length: 500 }, () => ({ text: big, why: big })) }, meta('c1'));
+  assert.ok(cs.understanding.length <= 4000 && cs.ops[0].why.length <= 2000 && cs.ops[0].why_new.length <= 2000);
+  assert.ok(cs.check.length <= 200 && cs.remaining.length <= 200 && cs.blocked.length <= 200 && cs.for_memory.length <= 200);
+  assert.ok(cs.remaining.every(r => r.length <= 2000) && cs.blocked.every(b => b.why.length <= 2000) && cs.for_memory.every(m => m.text.length <= 2000));
+  assert.ok(JSON.stringify(cs).length < 2_500_000);
+  // what a stored change set holds is kept as it is
+  const kept = reviveChangeSet({ ...cs, ops: [{ ...cs.ops[0], id: 'op1', new_text: 'y'.repeat(30000) }] });
+  assert.equal(kept.ops[0].new_text.length, 30000);
 });

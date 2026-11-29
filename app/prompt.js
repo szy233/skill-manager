@@ -91,7 +91,7 @@ export function signalsBlock(signals) {
 /** The standing instructions. English: the model reads them; the person never does. */
 export function instructions(ws, mode, kind = 'suggestion') {
   const own = kind !== 'suggestion';                 // Claude proposing on its own initiative
-  const budgets = ws.budgets.map(b => `- ${b.label}: ${b.now} / ${b.cap} words (${b.now > b.cap ? `ALREADY OVER by ${b.now - b.cap}` : `${b.cap - b.now} left`})`).join('\n');
+  const budgets = ws.budgets.map(b => `- ${String(b.label).replace(/\s+/g, ' ').trim()}: ${b.now} / ${b.cap} words (${b.now > b.cap ? `ALREADY OVER by ${b.now - b.cap}` : `${b.cap - b.now} left`})`).join('\n');
   const lookups = mode === 'catalogue' ? `
 The skill text is too large to include. Below is its outline only. Before proposing anything, read what you need with the tools: read_unit({ id }) returns a unit's text (or a section's units), search({ query }) finds units by words. You have at most ${TOOL_CALLS} lookups in this turn; read the units you will change and the ones that refer to them.
 ` : '';

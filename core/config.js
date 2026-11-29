@@ -26,18 +26,25 @@ function list(raw, field, check) {
 }
 const str = (v, field) => { if (typeof v !== 'string' || !v) throw new ConfigError(field, 'must be a non-empty string'); };
 const MAX_PATTERN = 200, MAX_PATTERNS = 50;
+const MAX_OPEN_ENDED = 6;
+const CLASS_START = /^(?:\\[wWdDsS]|\.|\[)/;
 /**
- * Whether a pattern has a shape that can make matching take exponential time: a repeated group
- * that itself holds a repetition — (a+)+, (\d*)*, ((ab)+c){2,} — or a repeated group whose
- * alternatives overlap — (a|aa)+. A config can come from someone else's bundle; this is a
- * scanner over the pattern's text, not a proof.
+ * Whether a pattern has a shape that can make matching take far too long, and which:
+ *   "nested"  a repeated group that itself holds a repetition — (a+)+, (\d*)*, ((ab)+c){2,}
+ *   "overlap" a repeated group whose alternatives can match the same text — (a|aa)+, (\d|\w)+, (.|x)*
+ *   "many"    more than six open-ended repetitions — \w*\w*\w*\w*\w*\w*\w*
+ * or null. A config can come from someone else's bundle. This is a scanner over the pattern's
+ * text, not a proof: it refuses some harmless patterns of these shapes, and a pattern can be slow
+ * in ways it does not see. Whoever opens a file from a stranger should also bound the time.
  */
 export function canHang(pattern) {
   const frames = [{ repeats: false, alts: [''] }];
+  let openEnded = 0;
   const repeatAt = i => {
     const c = pattern[i];
-    if (c === '*' || c === '+') return true;
-    return c === '{' && /^\{\d*(,\d*)?\}/.test(pattern.slice(i));
+    if (c === '*' || c === '+') return 'open';
+    const brace = c === '{' ? /^\{\d*(,\d*)?\}/.exec(pattern.slice(i)) : null;
+    return brace ? (/,\}$/.test(brace[0]) ? 'open' : 'counted') : null;
   };
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i], top = frames[frames.length - 1];
@@ -48,27 +55,41 @@ export function canHang(pattern) {
       top.alts[top.alts.length - 1] += pattern.slice(i, j + 1);
       i = j; continue;
     }
-    if (c === '(') { frames.push({ repeats: false, alts: [''] }); continue; }
+    if (c === '(') {
+      // what follows "(?" names the kind of group; it is not part of what the group matches
+      const kind = /^\((\?(?::|=|!|<=|<!|<[A-Za-z_][A-Za-z0-9_]*>))/.exec(pattern.slice(i));
+      if (kind) i += kind[1].length;
+      frames.push({ repeats: false, alts: [''] });
+      continue;
+    }
     if (c === ')' && frames.length > 1) {
       const group = frames.pop(), outer = frames[frames.length - 1];
-      const repeated = repeatAt(i + 1);
-      const overlap = group.alts.length > 1 && group.alts.some((a, x) => a === '' || group.alts.some((b, y) => x !== y && b.startsWith(a)));
-      if (repeated && (group.repeats || overlap)) return true;
+      const repeated = repeatAt(i + 1) !== null;
+      const overlap = group.alts.length > 1 && group.alts.some((a, x) => a === '' || CLASS_START.test(a) || group.alts.some((b, y) => x !== y && b.startsWith(a)));
+      if (repeated && group.repeats) return 'nested';
+      if (repeated && overlap) return 'overlap';
       outer.repeats = outer.repeats || group.repeats || repeated;
       outer.alts[outer.alts.length - 1] += '()';
       continue;
     }
     if (c === '|') { top.alts.push(''); continue; }
-    if (repeatAt(i)) top.repeats = true;
+    const kind = repeatAt(i);
+    if (kind) { top.repeats = true; if (kind === 'open' && ++openEnded > MAX_OPEN_ENDED) return 'many'; }
     top.alts[top.alts.length - 1] += c;
   }
-  return false;
+  return null;
 }
+const HANG = {
+  nested: 'a repeated group that itself holds a repetition',
+  overlap: 'a repeated group whose alternatives overlap',
+  many: `more than ${MAX_OPEN_ENDED} open-ended repetitions`,
+};
 const regex = (v, field) => {
   str(v, field);
   if (v.length > MAX_PATTERN) throw new ConfigError(field, `is a pattern longer than ${MAX_PATTERN} characters`);
   try { new RegExp(v); } catch { throw new ConfigError(field, `is not a valid pattern: ${v}`); }
-  if (canHang(v)) throw new ConfigError(field, `is a pattern that can take forever to match (a repeated group inside a repeated group): ${v}`);
+  const shape = canHang(v);
+  if (shape) throw new ConfigError(field, `is a pattern that can take far too long to match (${HANG[shape]}); write it another way: ${v}`);
 };
 const oneOf = (v, field, options) => { if (!options.includes(v)) throw new ConfigError(field, `must be one of ${options.join(', ')}`); };
 const obj = (v, field) => { if (!isObject(v)) throw new ConfigError(field, 'must be an object'); };

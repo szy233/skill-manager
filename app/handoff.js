@@ -49,7 +49,10 @@ export function takeFor(threads, taken, currentId) {
     const thread = mine.find(t => handoffsOf(t).some(h => h.id === taken.handoffId));
     if (!thread) return { problem: 'unknown_handoff' };
     if (thread.state !== 'open') return { problem: 'thread_closed' };
-    if (handoffsOf(thread).find(h => h.id === taken.handoffId).answered === true) return { problem: 'already_taken' };
+    const list = handoffsOf(thread);
+    if (list.find(h => h.id === taken.handoffId).answered === true) return { problem: 'already_taken' };
+    // Handed off again since: that answer was written without the turns the later handoff carries.
+    if (list[list.length - 1].id !== taken.handoffId) return { problem: 'superseded' };
     return { thread, handoffId: taken.handoffId };
   }
   const thread = mine.find(t => t.id === currentId);

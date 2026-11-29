@@ -12,6 +12,7 @@ const OP_STRINGS = ['target', 'into', 'parent', 'from', 'to', 'new_text', 'why_n
 
 /** The JSON object that starts at text[start], or undefined when none parses from there. */
 const CUT = Symbol('cut off');
+const MAX_STARTS = 50;           // how many "{" a reply may open before its object; prose rarely has three
 /** The object that starts at `start`: parsed, undefined when that span is not JSON, CUT when it never closes. */
 function objectAt(text, start) {
   let depth = 0, inString = false, escaped = false;
@@ -33,7 +34,10 @@ function objectAt(text, start) {
 /** The first JSON object in a model's reply. Code fences, prose and stray braces around it are ignored. */
 export function parseModelReply(text) {
   if (typeof text !== 'string') throw new ReplyError('the reply is not text');
+  let tried = 0;
   for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    // Each try reads to the matching brace: without a limit, a text of braces costs its length squared.
+    if (++tried > MAX_STARTS) break;
     const found = objectAt(text, start);
     // An object that never closes was cut off: what lies inside it is a fragment, not the reply.
     if (found === CUT) throw new ReplyError('the reply is cut off: its JSON object never closes');
@@ -49,14 +53,17 @@ const pairs = (v, key) => arr(v).filter(x => isObject(x) && typeof x[key] === 's
   .map(x => ({ [key]: x[key], why: typeof x.why === 'string' ? x.why : '' }));
 
 const MAX_ROWS = 200, MAX_FIELD = 2000, MAX_EVIDENCE_UNITS = 50;
+const MAX_NAME = 300, MAX_NEW_TEXT = 200000, MAX_UNDERSTANDING = 4000, MAX_LIST = 200;
 const clip = v => (typeof v === 'string' ? v.slice(0, MAX_FIELD) : '');
 /** Table rows as objects of strings: anything that is not an object is dropped, anything that is not a string is ''. */
 const rows = (list, keys) => list.filter(isObject).slice(0, MAX_ROWS).map(r => Object.fromEntries(keys.map(k => [k, clip(r[k])])));
 
 function buildOp(o, trusted) {
   const op = { id: trusted && typeof o.id === 'string' && o.id ? o.id : null, op: typeof o.op === 'string' ? o.op : '' };
-  for (const k of OP_STRINGS) if (typeof o[k] === 'string') op[k] = o[k];
-  op.why = typeof o.why === 'string' ? o.why : '';
+  // What a model (or a file) wrote is cut to what a list can reasonably hold; what this tool stored is kept as it is.
+  const cut = (v, k) => (trusted ? v : v.slice(0, k === 'new_text' ? MAX_NEW_TEXT : k === 'why_new' ? MAX_FIELD : MAX_NAME));
+  for (const k of OP_STRINGS) if (typeof o[k] === 'string') op[k] = cut(o[k], k);
+  op.why = typeof o.why === 'string' ? (trusted ? o.why : clip(o.why)) : '';
   // Where each point of a merged unit went, and what was deliberately not carried over.
   if (Array.isArray(o.coverage)) op.coverage = rows(o.coverage, ['from', 'said', 'now']);
   if (Array.isArray(o.dropped)) op.dropped = rows(o.dropped, ['from', 'said', 'why']);
@@ -84,12 +91,12 @@ function build(raw, { id, source, suggestion, created }, trusted) {
     created: created ?? (typeof r.created === 'string' ? r.created : ''),
     source: (source ?? r.source) === 'ai' ? 'ai' : 'human',
     suggestion: suggestion ?? (typeof r.suggestion === 'string' ? r.suggestion : ''),
-    understanding: typeof r.understanding === 'string' ? r.understanding : '',
+    understanding: typeof r.understanding === 'string' ? (trusted ? r.understanding : r.understanding.slice(0, MAX_UNDERSTANDING)) : '',
     ops,
-    check: strings(r.check),
-    blocked: pairs(r.blocked, 'target'),
-    remaining: strings(r.remaining),
-    for_memory: pairs(r.for_memory, 'text'),
+    check: trusted ? strings(r.check) : strings(r.check).slice(0, MAX_LIST).map(x => x.slice(0, MAX_NAME)),
+    blocked: trusted ? pairs(r.blocked, 'target') : pairs(r.blocked, 'target').slice(0, MAX_LIST).map(x => ({ target: x.target.slice(0, MAX_NAME), why: clip(x.why) })),
+    remaining: trusted ? strings(r.remaining) : strings(r.remaining).slice(0, MAX_LIST).map(clip),
+    for_memory: trusted ? pairs(r.for_memory, 'text') : pairs(r.for_memory, 'text').slice(0, MAX_LIST).map(x => ({ text: clip(x.text), why: clip(x.why) })),
     confidence: ['high', 'medium', 'low'].includes(r.confidence) ? r.confidence : null,
     handoff: r.handoff === true,
     status: trusted && STATUSES.includes(r.status) ? r.status : 'draft',
