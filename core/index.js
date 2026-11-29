@@ -11,4 +11,5 @@ export { ApplyError } from './splice.js';
 export { applyChangeSet, undo, LandError, UndoError } from './apply.js';
 export { exportBundle, importBundle, BundleError, BUNDLE_FORMAT } from './bundle.js';
 export { findSignals } from './signals.js';
+export { skillRelations } from './relations.js';
 export { makeHandoff, readHandoff, attachAnswer, takeAnswer, HANDOFF_FORMAT, ANSWER_FORMAT } from './handoff.js';
