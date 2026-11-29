@@ -175,6 +175,8 @@ test('the built skill runs from an empty folder, and holds nothing but the skill
   const names = Object.keys(zip.files).filter(n => !zip.files[n].dir).sort();
   assert.ok(names.includes('skill-manager/SKILL.md') && names.includes('skill-manager/scripts/sm.mjs') && names.includes('skill-manager/scripts/lib/core/index.js') && names.includes('skill-manager/scripts/lib/app/prompt.js'));
   assert.ok(names.every(n => n.startsWith('skill-manager/')), 'one root folder');
+  // every entry carries the same fixed date (folders too), or two builds a few seconds apart would differ
+  assert.deepEqual([...new Set(Object.values(zip.files).map(f => f.date.toISOString().slice(0, 10)))], ['2026-01-01']);
   assert.deepEqual(names.filter(n => /(^|\/)(test|examples|node_modules|fonts)\//.test(n) || /\.(json|css|html|woff2)$/.test(n) || /\/core\/node\//.test(n)), []);
   assert.ok(names.length < 40, `${names.length} files`);
   assert.deepEqual(readFileSync(join(ROOT, 'app/skill-manager.zip')), readFileSync(zipPath), 'the page offers the same file');

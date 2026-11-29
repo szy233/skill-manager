@@ -33,7 +33,7 @@ if (outside.length) { console.error(`the skill would pull in files it must not: 
 
 const zip = new JSZip();
 const date = new Date('2026-01-01T00:00:00Z');            // fixed, so the same tree gives the same bytes
-const put = (path, data) => zip.file(`${NAME}/${path}`, data, { date });
+const put = (path, data) => zip.file(`${NAME}/${path}`, data, { date, createFolders: false });   // no folder entries: JSZip would date them now
 put('SKILL.md', readFileSync(join(ROOT, 'skill/SKILL.md')));
 put('scripts/sm.mjs', readFileSync(join(ROOT, 'skill/scripts/sm.mjs')));
 for (const rel of [...lib].sort()) put(`scripts/lib/${rel}`, readFileSync(join(ROOT, rel)));
