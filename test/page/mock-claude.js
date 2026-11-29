@@ -6,6 +6,10 @@
 //   #slowread   reads answer after 1.5 s           (a slow database)
 //   #nosample   use("sample") resolves null        (a view that cannot call Claude)
 //   #nodownload use("downloads") resolves null
+//   #desktop    use("desktop") is the installed app: an in-memory disk with ~/skills/reading-notes (from the
+//               example), window.__disk; the folder dialog answers window.__folderPick (unset: cancelled)
+//   #desktop-installable  use("desktop") has only install, state "available"; request sets window.__installRequested
+//   #desktop-denied       the app, but every file call is refused (EPERM) and the permission reads "denied"
 // `sample` answers from window.__replies, set by the test: { text } | { error: { code } } | { hang: true },
 // each optionally with delayMs. `downloads` records into window.__saved; window.__downloadAnswer = a code
 // makes it reject with that code.
@@ -80,9 +84,57 @@
       return { status: 'saved' };
     },
   });
+  // ---- the desktop app ----
+  async function desktop() {
+    const installable = flag('desktop-installable');
+    const install = { state: async () => (installable ? 'available' : 'unavailable'), request: async () => { window.__installRequested = true; return 'installed'; } };
+    if (!flag('desktop')) return { install };
+    if (installable) return { install };
+    const disk = window.__disk = window.__disk || new Map();
+    if (!disk.size) {
+      const bundle = JSON.parse(await (await fetch('app/example.json')).text());
+      for (const [path, f] of Object.entries(bundle.files)) if (typeof f.text === 'string') disk.set('~/skills/' + path, f.text);
+    }
+    window.__dirs = window.__dirs || new Set();
+    window.__trashed = window.__trashed || [];
+    window.__installState = 'installed';
+    const denied = flag('desktop-denied');
+    const no = p => Promise.reject(new Error('EPERM: not allowed: ' + p));
+    const norm = p => String(p).replace(/\/+$/, '');
+    const isDir = p => window.__dirs.has(norm(p)) || [...disk.keys()].some(k => k.startsWith(norm(p) + '/'));
+    const fs = {
+      readFile: async (p, enc) => { if (denied) return no(p); if (!disk.has(norm(p))) throw new Error('ENOENT: ' + p); const t = disk.get(norm(p)); return enc === 'utf8' ? t : new TextEncoder().encode(t); },
+      writeFile: async (p, data) => { if (denied) return no(p); disk.set(norm(p), typeof data === 'string' ? data : new TextDecoder().decode(data)); },
+      readdir: async p => {
+        if (denied) return no(p);
+        if (!isDir(p)) throw new Error('ENOENT: ' + p);
+        const names = new Map();
+        for (const k of [...disk.keys(), ...window.__dirs]) if (k.startsWith(norm(p) + '/')) {
+          const name = k.slice(norm(p).length + 1).split('/')[0], full = norm(p) + '/' + name;
+          names.set(name, { name, isFile: disk.has(full), isDirectory: !disk.has(full), isSymbolicLink: false });
+        }
+        return [...names.values()];
+      },
+      stat: async p => { if (denied) return no(p); if (!disk.has(norm(p)) && !isDir(p)) throw new Error('ENOENT: ' + p); return { size: (disk.get(norm(p)) || '').length, isFile: disk.has(norm(p)), isDirectory: !disk.has(norm(p)), isSymbolicLink: false }; },
+      exists: async p => { if (denied) return no(p); return disk.has(norm(p)) || isDir(p); },
+      mkdir: async p => { if (denied) return no(p); window.__dirs.add(norm(p)); },
+    };
+    return {
+      install: { state: async () => 'installed', request: async () => 'installed' },
+      fs,
+      shell: { trashItem: async p => { window.__trashed.push(p); disk.delete(norm(p)); }, showItemInFolder: async p => { window.__shown = p; } },
+      os: { platform: async () => 'darwin', homedir: async () => '/Users/me' },
+      childProcess: { exec: async cmd => { window.__pickCommand = cmd; return window.__folderPick ? { stdout: window.__folderPick + '\n', code: 0 } : { stdout: '', code: 1 }; } },
+      permissions: { state: async () => (denied ? 'denied' : 'granted'), manage: async () => { window.__managed = true; } },
+      window: { setOptions: async o => { window.__windowOptions = o; return { applied: 'now', reloading: false, options: o }; } },
+      app: { dock: { setIcon: async url => { window.__dockIcon = url; return { written: true }; } } },
+    };
+  }
+
+
   window.claude = Object.freeze({
-    use: name => Promise.resolve(
+    use: name => (name === 'desktop' ? desktop() : Promise.resolve(
       name === 'db' ? (flag('nodb') ? null : db) : name === 'user' ? user
-      : name === 'sample' ? (flag('nosample') ? null : sample) : name === 'downloads' ? (flag('nodownload') ? null : downloads) : null),
+      : name === 'sample' ? (flag('nosample') ? null : sample) : name === 'downloads' ? (flag('nodownload') ? null : downloads) : null)),
   });
 })();

@@ -32,6 +32,7 @@ import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 import { relationsView, renderRelations } from './relations.js';
+import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder } from './desktop.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
@@ -39,6 +40,7 @@ const state = createState({
   signals: null, shapeOpen: false, trashOpen: false, panel: null,                          // panel: the open handoff panel { threadId, saved, filename, mode, problem }                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null, view: 'structure', relLine: null,   // what is on screen; view: 'structure' | 'relations'
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
+  app: false, install: 'unavailable', folder: null,                                     // P7: in the desktop app; whether it can be installed; the folder { root, base } this workspace is a copy of
 });
 
 // ---------- actions ----------
@@ -55,6 +57,8 @@ let marks = new Map();                                              // what the 
 let markedFor = null;                                               // the draft the map was last brought to
 const actions = {
   onSwitch: () => openSwitcher(),
+  onInstall: () => { if (desktop && desktop.install) desktop.install.request().then(answer => { if (answer === 'installed') state.set({ install: 'installed' }); }).catch(() => {}); },
+  onReloadFolder: () => reloadFolder(),
   onTidy: () => openTidy(),
   onBudget: key => openCap(key),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
@@ -339,12 +343,16 @@ const changeActions = {
     persist();
   },
   /** Land the accepted ops. The kernel checks everything again; the page never asks it to skip a check. */
-  land() {
+  async land() {
     const s = state.get(), { thread, cs } = openDraft(s);
     if (!cs || s.running || s.ws.config.landing === 'export') return;
     let ws;
     try { ws = applyChangeSet(s.ws, cs.id, { decisions: thread.decisions }); }
     catch (e) { setNotice({ id: 'land', tone: 'warn', text: T.changes.landFailed[e && e.code] || T.changes.landFailed.other, dismiss: () => dropNotice('land') }); state.set({ threads: [...s.threads] }); return; }
+    // In the app, the folder is the original: the landing counts only once it is written there.
+    const entry = ws.history[ws.history.length - 1];
+    if (!(await writeFolder(s.folder, entry.before, entry.after))) { state.set({ threads: [...s.threads] }); return; }
+    if (state.get().ws !== s.ws) return;                                // something else happened while it was written
     dropNotice('land');
     state.set(withThread(s, { ...thread, state: 'landed' }, { ws }));
     persist();
@@ -404,13 +412,15 @@ const changeActions = {
     state.set({ suggestions, ws: { ...s.ws, changeSets: [...s.ws.changeSets, cs] }, threads: [{ ...thread, csId: cs.id }, ...s.threads], threadId: thread.id });
     persist();
   },
-  undo(entryId) {
+  async undo(entryId) {
     const s = state.get();
     if (s.running) return;
     const entry = s.ws.history.find(e => e.id === entryId);
     let ws;
     try { ws = undo(s.ws, entryId); }
     catch (e) { setNotice({ id: 'undo', tone: 'warn', text: T.changes.undoFailed[e && e.code] || T.changes.undoFailed.other, dismiss: () => dropNotice('undo') }); return; }
+    if (entry && !(await writeFolder(s.folder, entry.after, entry.before))) return;      // the folder goes back first
+    if (state.get().ws !== s.ws) return;
     dropNotice('undo');
     // the change set is a draft again, so its thread is open again, decisions as they were
     state.set({ ws, threads: s.threads.map(t => (entry && t.csId === entry.changeSet && t.state === 'landed' ? { ...t, state: 'open' } : t)) });
@@ -596,8 +606,8 @@ state.subscribe((next, prev) => {
       onDone: () => { state.set({ guideDone: true }); persist(); },
     }));
   }
-  if (next.ws !== prev.ws) {
-    renderBar(el('bar'), next.ws, actions);
+  if (next.ws !== prev.ws || next.install !== prev.install || next.folder !== prev.folder || next.app !== prev.app) {
+    renderBar(el('bar'), next.ws, actions, { install: next.install, folder: next.app ? next.folder : null });
     const skills = next.ws.tree.children;
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
@@ -667,7 +677,7 @@ function dropNotice(match) {
 // ---------- keeping the session between visits ----------
 let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
 let changedWhileLoading = false, openedWhileLoading = false;
-const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates }; };
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates, folder: s.folder }; };
 /** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
 function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
@@ -711,11 +721,13 @@ function askWhichToKeep(saved) {
 
 // ---------- bringing in a skill ----------
 /** Replace what is on screen. Suggestions belong to the workspace they were written for, so they go with it. */
-function replaceWith(ws, source, notes) {
+function replaceWith(ws, source, notes, folder = null) {
   closeDialog();
   if (abortTurn) abortTurn();                                          // a reply on its way belongs to the old workspace
   currentRun = null; abortTurn = null;
-  showWorkspace(ws, source, { suggestions: [], threads: [], candidates: [], signals: null, shapeOpen: false, threadId: null, running: null });
+  // A workspace opened any other way than from a folder on the computer is linked to no folder.
+  showWorkspace(ws, source, { suggestions: [], threads: [], candidates: [], signals: null, shapeOpen: false, threadId: null, running: null, folder });
+  dropNotice(n => n.id === 'land' || n.id === 'written' || n.id === 'desktop');
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
   if (!saver) { openedWhileLoading = true; return; }
@@ -732,8 +744,8 @@ function askReplace(then) {
       h('button', { type: 'button', class: 'solid', id: 'confirm-replace', onclick: then }, T.switcher.confirm)),
   ] });
 }
-const replaceCarefully = (ws, source, notes) => {
-  const put = () => replaceWith(ws, source, notes);
+const replaceCarefully = (ws, source, notes, folder = null) => {
+  const put = () => replaceWith(ws, source, notes, folder);
   const s = state.get();
   const hasWork = s.source === 'own' || s.ws.history.length > 0 || s.threads.some(t => draftOf(t, s.ws));
   if (hasWork) askReplace(put); else put();
@@ -758,7 +770,16 @@ function openSwitcher(problem = '') {
     onchange: e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) take(() => entriesFromFiles(files)); } });
   const folder = picker('pick-folder', { webkitdirectory: '' });
   const file = picker('pick-file', { accept: '.zip,.skill,.json' });
+  const app = state.get().app;
+  const pathBox = h('input', { type: 'text', id: 'folder-path', placeholder: '~/.claude/skills', autocomplete: 'off', 'aria-label': T.desktop.pathLabel });
   openDialog({ title: T.switcher.title, content: [
+    app ? h('div', { class: 'switch-folder' },
+      h('p', {}, T.desktop.folderHow),
+      h('div', { class: 'dialog-actions dialog-actions-start' },
+        h('button', { type: 'button', class: 'solid', id: 'open-folder', onclick: async () => { const path = await pickFolder(desktop); if (path) openFolder(path); else pathBox.focus(); } }, T.desktop.openFolder)),
+      h('label', { class: 'dialog-note', for: 'folder-path' }, T.desktop.pathLabel),
+      h('div', { class: 'dialog-actions dialog-actions-start' }, pathBox,
+        h('button', { type: 'button', class: 'quiet', id: 'open-path', onclick: () => { if (pathBox.value.trim()) openFolder(pathBox.value.trim()); } }, T.desktop.openPath))) : null,
     h('p', {}, T.switcher.how),
     h('div', { class: 'dialog-actions dialog-actions-start' },
       h('button', { type: 'button', class: 'solid', onclick: () => folder.click() }, T.switcher.pickFolder),
@@ -775,6 +796,74 @@ function openSwitcher(problem = '') {
         : h('button', { type: 'button', class: 'quiet', id: 'open-family', onclick: openFamily }, T.switcher.openFamily),
       h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close)),
   ] });
+}
+
+// ---------- the desktop app: a folder on the computer is the original ----------
+let desktop = null, platform = '';
+const noAccess = () => setNotice({ id: 'desktop', tone: 'warn', text: T.desktop.noAccess,
+  actions: desktop && desktop.permissions ? [{ label: T.desktop.manage, run: () => desktop.permissions.manage().catch(() => {}) }] : [], dismiss: () => dropNotice('desktop') });
+const refused = e => /^(EPERM|ENOSYS|ENOTSUP)/.test(String(e && e.message));
+
+/** Open a folder on the computer as the workspace; it stays linked, and landings are written back to it. */
+async function openFolder(root) {
+  if (!desktop || !desktop.fs) return;
+  const shown = () => document.querySelector('#dialog-root .dialog-error');
+  const refuse = message => { if (shown()) shown().textContent = message; else openSwitcher(message); };
+  let got;
+  setNotice({ id: 'reading', text: T.switcher.reading });
+  try { got = await readFolder(desktop.fs, root); }
+  catch (e) { dropNotice('reading'); if (refused(e)) { noAccess(); if (shown()) shown().textContent = T.desktop.noAccess; return; } return refuse(T.desktop.unreadable(String(e && e.message))); }
+  dropNotice('reading');
+  const read = readEntries(got.entries);
+  if (!read.ok) return refuse(read.message);
+  if (read.kind !== 'files') return refuse(T.intake.empty);
+  let ws;
+  try { ws = openWorkspace({ files: read.files }); } catch (e) { return refuse(T.intake.broken(e.message)); }
+  if (!ws.tree.children.length) return refuse(T.intake.empty);
+  replaceCarefully(ws, 'own', [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : [])], { root, base: got.base });
+}
+const reloadFolder = () => { const { folder } = state.get(); dropNotice('land'); if (folder) openFolder(folder.root); };
+
+/**
+ * Write a landing (or its undo) to the linked folder: only the files it changes, after backing up what
+ * they replace. True when written, or when there is no folder; false, with a notice, when it was not.
+ */
+async function writeFolder(folder, before, after) {
+  if (!folder) return true;
+  if (!desktop || !desktop.fs) { noAccess(); return false; }
+  const plan = planWrite({ base: folder.base, changes: Object.keys(after).map(path => ({ path, before: before[path] ?? null, after: after[path] ?? null })) });
+  if (!plan.length) return true;
+  let home, root, stamp;
+  try {
+    home = await desktop.os.homedir();
+    root = backupRootFor(home, folder.base);
+    stamp = stampOf(new Date().toISOString());
+    const r = await writeBack(desktop, plan, { backupRoot: root, stamp });
+    const where = `${root}/${stamp}`;
+    setNotice({ id: 'written', text: T.desktop.written(r.written.length + r.trashed.length, where),
+      actions: r.backups.length ? [{ label: T.desktop.showBackup(platform), run: () => desktop.shell.showItemInFolder(r.backups[0]).catch(() => {}) }] : [],
+      dismiss: () => dropNotice('written') });
+    return true;
+  } catch (e) {
+    const message = String(e && e.message);
+    if (message.startsWith('ECHANGED')) {
+      const rel = (e.drift || []).map(d => (plan.find(p => p.abs === d.abs) || { rel: d.abs }).rel).join('、');
+      setNotice({ id: 'land', tone: 'warn', text: T.desktop.changed(rel), actions: [{ label: T.desktop.reload, run: reloadFolder }], dismiss: () => dropNotice('land') });
+    } else if (refused(e)) noAccess();
+    else setNotice({ id: 'land', tone: 'warn', text: T.desktop.writeFailed(message), dismiss: () => dropNotice('land') });
+    return false;
+  }
+}
+
+/** The app's own icon: the highlighted bubble on the desk, drawn once. */
+function appIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#eceff3'; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+  g.strokeStyle = '#1a2130'; g.lineWidth = 6;
+  for (const [x, y, r] of [[70, 72, 26], [192, 84, 20], [82, 190, 18]]) { g.beginPath(); g.moveTo(128, 136); g.lineTo(x, y); g.stroke(); g.fillStyle = '#f7f8fa'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  g.fillStyle = '#ffe04a'; g.beginPath(); g.arc(128, 136, 52, 0, Math.PI * 2); g.fill(); g.stroke();
+  return c.toDataURL('image/png');
 }
 
 /** Read what the person handed over. A refusal leaves everything as it was and says why, in the dialog. */
@@ -829,6 +918,18 @@ try {
   state.set({ canCall: typeof sample === 'function' });
   try { downloads = window.claude ? await window.claude.use('downloads') : null; } catch { downloads = null; }
 })();
+// The desktop app: there or not, the page works the same; the app adds a folder on the computer.
+(async () => {
+  try { desktop = window.claude ? await window.claude.use('desktop') : null; } catch { desktop = null; }
+  if (desktop && desktop.fs) {
+    try { platform = await desktop.os.platform(); } catch { platform = ''; }
+    state.set({ app: true });
+    desktop.window && desktop.window.setOptions({ titleBarStyle: 'hiddenInset', dragHeight: 36, width: 1280, height: 820, minWidth: 900, minHeight: 600 }).catch(() => {});
+    desktop.app && desktop.app.dock && desktop.app.dock.setIcon(appIcon()).catch(() => {});
+  } else if (desktop && desktop.install) {
+    try { state.set({ install: await desktop.install.state() }); } catch { /* no button */ }
+  }
+})();
 const found = await connect({ claude: window.claude, openBrowser: idbBackend });
 dbUnreachable = found.dbUnreachable;
 const waited = state.get();                                        // what the person did while the saved copy was read
@@ -844,7 +945,7 @@ if (found.error) {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
     threads: [...waited.threads, ...(found.session.threads || [])],
     candidates: found.session.candidates || [], signals: null,
-    running: null,
+    running: null, folder: found.session.folder || null,
     guideDone: found.session.guideDone || waited.guideDone,
   });
 }

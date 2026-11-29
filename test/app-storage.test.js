@@ -162,3 +162,14 @@ test('review fix: a saved candidates document of the wrong shape opens as no can
     assert.deepEqual(fromDocs(docs).candidates, [], JSON.stringify(items));
   }
 });
+
+test('P7: the folder a workspace is the copy of is kept with it; anything else in its place is dropped', () => {
+  const ws = landedDemo();
+  const back = folder => fromDocs(new Map([...toDocs({ ws, source: 'own', suggestions: [], guideDone: true, threads: [], folder })].map(([id, d]) => [id, JSON.parse(JSON.stringify(d))])), { today: '2026-01-05' }).folder;
+  assert.deepEqual(back({ root: '~/skills/notes', base: '~/skills' }), { root: '~/skills/notes', base: '~/skills' });
+  assert.equal(back(null), null);
+  assert.equal(back(undefined), null);
+  assert.equal(back({ root: '~/x', base: 5 }), null);
+  assert.equal(back({ root: 'x'.repeat(1001), base: '~' }), null);
+  assert.equal(back({ root: '~/a\nb', base: '~' }), null);
+});

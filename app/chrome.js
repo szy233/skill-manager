@@ -18,9 +18,10 @@ function budget(bar, skillNames, onBudget) {
 
 /**
  * Draw the top bar for a workspace.
- * actions: { onSwitch(), onHelp(), onTidy(), onBudget(key) }
+ * actions: { onSwitch(), onHelp(), onTidy(), onBudget(key), onInstall(), onReloadFolder() }
+ * app: { install: 'available' | …, folder: { root, base } | null } — the desktop app's part of the bar
  */
-export function renderBar(bar, ws, actions) {
+export function renderBar(bar, ws, actions, app = {}) {
   const s = summary(ws);
   fill(bar,
     h('span', { class: 'wordmark' }, T.appName),
@@ -31,7 +32,10 @@ export function renderBar(bar, ws, actions) {
     s.governed ? h('span', { class: 'tag', title: T.governedHint }, T.governed) : null,
     h('div', { class: 'bar-budgets' }, budgetBars(ws).map(b => budget(b, s.skills.map(x => x.name), actions.onBudget))),
     h('button', { type: 'button', class: 'quiet', id: 'tidy', title: T.shape.tidyHint.quiet, onclick: actions.onTidy }, T.shape.tidy),
+    app.folder ? h('span', { class: 'bar-folder', title: T.desktop.folderHint }, app.folder.root,
+      h('button', { type: 'button', class: 'link', id: 'reload-folder', onclick: actions.onReloadFolder }, T.desktop.reload)) : null,
     h('div', { class: 'bar-actions' },
+      app.install === 'available' ? h('button', { type: 'button', class: 'quiet', id: 'install-app', title: T.desktop.installHint, onclick: actions.onInstall }, T.desktop.install) : null,
       h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),
       h('button', { type: 'button', class: 'quiet', id: 'open-help', onclick: actions.onHelp }, T.help)));
 }
