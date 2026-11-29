@@ -14,7 +14,7 @@ test('core runs in a browser: nothing outside core/node touches a Node API', asy
 test('the public index exports the names later phases build on', async () => {
   const api = await import('../core/index.js');
   for (const name of ['openWorkspace', 'resolveId', 'defaultConfig', 'normalizeConfig', 'parseModelReply', 'normalizeChangeSet',
-                      'validate', 'applyChangeSet', 'undo', 'exportBundle', 'importBundle', 'countWords', 'measureBudgets',
+                      'validate', 'stampChangeSet', 'reviveChangeSet', 'applyChangeSet', 'undo', 'exportBundle', 'importBundle', 'countWords', 'measureBudgets',
                       'ConfigError', 'ReplyError', 'ApplyError', 'LandError', 'UndoError', 'BundleError']) {
     assert.equal(typeof api[name], 'function', name);
   }

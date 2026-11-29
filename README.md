@@ -11,7 +11,8 @@
 - **引用归类**：一个单元提到别的文件、小节、规则或 skill 时，按用途分成六类：要先读、数字来自、受它约束、交给、产物、提到。
 - **改动清单**：一条建议的全部改动写成一份清单，操作有六种：改写、合并、新增、删除、移动、全局改名。
 - **校验**：编号是否存在、体量预算前后是多少、是否碰到主人保护的内容、还有谁引用了被改的内容、清单内部是否互相冲突。这些全部由代码计算，不采信模型的说法。
-- **落地和撤销**：只应用明确采纳的操作；每次落地都能撤销，文件逐字节还原。
+- **落地和撤销**：只应用明确采纳的操作；每次落地都能撤销，文件逐字节还原。撤销按从新到旧的顺序进行。
+- **过期保护**：改动清单保存时记下它针对的单元当时的样子（`stampChangeSet`）；之后单元变了，这条操作作废，不会改到别的内容上。
 - **整包**：文件、编号登记、配置、改动清单和历史打成一个 JSON，在网页、对话、仓库之间交换。
 
 内核是没有任何依赖的 JavaScript 模块，同一份代码在浏览器和 Node 里都能跑。只有 `core/node/fs.js`（读写文件夹）需要 Node。
@@ -43,7 +44,7 @@ npm test
 
 ```js
 import { readDir } from './core/node/fs.js';
-import { openWorkspace, normalizeChangeSet, validate, applyChangeSet, undo } from './core/index.js';
+import { openWorkspace, normalizeChangeSet, stampChangeSet, validate, applyChangeSet, undo } from './core/index.js';
 
 const ws0 = openWorkspace({ files: await readDir('examples') });
 
@@ -51,8 +52,8 @@ const cs = normalizeChangeSet(
   { ops: [{ op: 'rewrite', target: 'reading-notes.skill/steps#2', new_text: '2. Find the one claim worth remembering.', why: '更短' }] },
   { id: 'cs1', source: 'human', suggestion: '第 2 步写短一点', created: new Date().toISOString() });
 
-const ws1 = openWorkspace({ ...ws0, changeSets: [cs] });
-console.log(validate(ws1, cs));                       // 每个操作的状态、预算变化、引用牵连
+const ws1 = openWorkspace({ ...ws0, changeSets: [stampChangeSet(ws0, cs)] });
+console.log(validate(ws1, ws1.changeSets[0]));                       // 每个操作的状态、预算变化、引用牵连
 
 const ws2 = applyChangeSet(ws1, 'cs1', { decisions: { op1: 'accept' } });
 const ws3 = undo(ws2, ws2.history[0].id);             // 文件和编号都回到 ws1
