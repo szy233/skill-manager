@@ -87,6 +87,7 @@ export function toDocs(session, { savedAt } = {}) {
     trash: put(docs, 'ws.trash', { items: b.trash }),
     suggestions: put(docs, 'ws.suggestions', { items: session.suggestions || [] }),
     threads: (session.threads || []).map(t => put(docs, `ws.t.${safe(t.id)}`, t)),
+    candidates: put(docs, 'ws.candidates', { items: session.candidates || [] }),
   };
   docs.set('ws.meta', meta);
   return docs;
@@ -105,6 +106,7 @@ export function fromDocs(docs, { today } = {}) {
   const trash = meta.trash ? take(docs, meta.trash, missing) : { items: [] };
   const suggestions = meta.suggestions ? take(docs, meta.suggestions, missing) : { items: [] };
   const threads = all(meta.threads);
+  const candidates = meta.candidates ? take(docs, meta.candidates, missing) : { items: [] };
   if (missing.length) throw new StoreError('incomplete', `parts of the saved workspace are missing: ${missing.join(', ')}`, { missing });
 
   const bundle = {
@@ -115,7 +117,7 @@ export function fromDocs(docs, { today } = {}) {
   let ws;
   try { ws = importBundle(JSON.stringify(bundle), { today }); }
   catch (e) { throw new StoreError('damaged', `the saved workspace does not open: ${e.message}`); }
-  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads };
+  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads, candidates: (candidates && candidates.items) || [] };
 }
 
 /** What to write and what to delete to turn `prev` into `next`. */

@@ -164,6 +164,12 @@ export const T = {
     copyFile: '复制这个文件',
     copyManual: '复制没有成功。请在下面的框里全选后手动复制。',
   },
+  candidates: {
+    similar: (n, pct, cross) => `${cross ? '两个 skill 里' : ''}这 ${n} 条内容有 ${pct}% 相同，可以并成一条。`,
+    brokenRef: name => `这里提到了 ${name}，但 skill 里没有这个文件。`,
+    long: words => `这一条有 ${words} 词，比别的长得多，可以看看能不能收紧。`,
+    aside: 'Claude 在分析时顺带注意到这里。',
+  },
   ops: { rewrite: '改写', merge: '合并', add: '新增', retire: '删除', move: '移动', rename_term: '改名' },
   review: {
     issue: {
