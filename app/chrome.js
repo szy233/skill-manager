@@ -38,6 +38,7 @@ export function renderBar(bar, ws, actions, app = {}) {
         : h('button', { type: 'button', class: 'link', id: 'unlink-folder', onclick: actions.onUnlinkFolder }, T.desktop.unlink)) : null,
     h('div', { class: 'bar-actions' },
       app.install === 'available' ? h('button', { type: 'button', class: 'quiet', id: 'install-app', title: T.desktop.installHint, onclick: actions.onInstall }, T.desktop.install) : null,
+      app.app && app.exporter ? h('button', { type: 'button', class: 'quiet', id: 'rerun-bundle', title: T.desktop.rerunHint(app.exporter.command), onclick: actions.onRerunBundle }, T.desktop.rerun) : null,
       h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),
       h('button', { type: 'button', class: 'quiet', id: 'open-help', onclick: actions.onHelp }, T.help)));
 }

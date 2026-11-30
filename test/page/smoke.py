@@ -1851,8 +1851,48 @@ def test_forget_suggestion(browser):
     context.close()
 
 
+def test_desktop_bundle(browser):
+    # a repository run by its own flow: one press runs its own export and opens the bundle it wrote
+    context = new_context(browser)
+    page = open_page(context, "desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.evaluate("""async () => {
+      window.__disk.set('~/repo/skill-bubble.config.json', JSON.stringify({ landing: 'export', bundle: { command: 'node tools/export_bundle.mjs', file: 'dist/repo.bundle.json' } }));
+      window.__disk.set('~/repo/skills/x/SKILL.md', '---\\nname: x\\ndescription: d\\n---\\n# X\\n\\n1. One rule that is long enough.\\n');
+      const text = await (await fetch('app/example.json')).text();
+      window.__runs = [];
+      window.__onExec = async (cmd, options) => { window.__runs.push([cmd, options && options.cwd]); window.__disk.set('~/repo/dist/repo.bundle.json', text); return { stdout: 'ok', stderr: '', code: 0 }; };
+    }""")
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/repo/skills'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector("#run-bundle")
+    shown = page.locator("#dialog-root").inner_text()
+    check("before anything runs, the command and the folder are shown", "node tools/export_bundle.mjs" in shown and "~/repo" in shown, shown)
+    check("nothing has run yet", page.evaluate("window.__runs.length") == 0)
+    page.locator("#run-bundle").click()
+    page.wait_for_selector('[data-notice="bundle"]')
+    runs = page.evaluate("window.__runs")
+    check("one press runs it, in the repository, through the login shell", len(runs) == 1 and runs[0][1] == "~/repo" and runs[0][0].startswith("/bin/zsh -ilc "), str(runs))
+    check("and the bundle it wrote is open", "reading-notes" in page.locator("#bar").inner_text())
+    check("not linked for writing", page.locator("#bar .bar-folder").count() == 0)
+    page.locator("#rerun-bundle").click()
+    page.wait_for_function("window.__runs.length === 2")
+    check("the bar runs it again for the next round", True)
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#rerun-bundle")
+    check("and still offers it after a reload", True)
+    # a command that fails says what it printed, and nothing is replaced
+    page.evaluate("window.__onExec = async () => ({ stdout: '', stderr: 'Error: Cannot find module kernel', code: 1 })")
+    page.locator("#rerun-bundle").click()
+    page.wait_for_selector('[data-notice="bundle"].notice-warn')
+    check("a failed export says why", "Cannot find module kernel" in page.locator('[data-notice="bundle"]').inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced, test_forget_suggestion]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced, test_forget_suggestion, test_desktop_bundle]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

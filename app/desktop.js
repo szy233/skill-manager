@@ -171,3 +171,43 @@ export async function pickFolder(desktop) {
   } catch { return null; }
 }
 
+
+// ---------- a repository run by its own flow exports its own bundle ----------
+// A governed config (landing: "export") may say how its bundle is made:
+//   "bundle": { "command": "node tools/export_bundle.mjs", "file": "dist/skills.bundle.json" }
+// The page runs that command in the folder holding the config — only after the person pressed a
+// button that shows the command and the folder — and opens the file it wrote. The bundle carries the
+// repository's own unit ids, which reading the folder directly would not.
+
+/** The bundle command of a governed config, checked: { command, file } or null. */
+export function bundleSpec(config) {
+  const b = config && config.landing === 'export' ? config.bundle : null;
+  if (!b || typeof b !== 'object') return null;
+  const { command, file } = b;
+  if (typeof command !== 'string' || !command.trim() || command.length > 500 || /[\u0000-\u001f]/.test(command)) return null;
+  if (typeof file !== 'string' || !file.endsWith('.json') || file.length > 300 || file.startsWith('/') || /^[A-Za-z]:/.test(file)
+      || file.split(/[\\/]/).some(p => p === '..' || p === '')) return null;
+  return { command: command.trim(), file };
+}
+
+/**
+ * The command line to run: on a Mac and on Linux through the person's login shell, so that what their
+ * terminal finds on the PATH (node from nvm or Homebrew) is found here too; on Windows as it is.
+ */
+export function shellCommand(platform, command) {
+  if (platform === 'win32') return command;
+  const quoted = `'${command.replace(/'/g, `'\\''`)}'`;
+  return platform === 'darwin' ? `/bin/zsh -ilc ${quoted}` : `/bin/bash -lc ${quoted}`;
+}
+
+/** Run the bundle command in `dir` and read the bundle it wrote: its text, or an EBUNDLE error saying why. */
+export async function runBundle(desktop, { dir, spec, platform }) {
+  let r;
+  try { r = await desktop.childProcess.exec(shellCommand(platform, spec.command), { cwd: dir, timeout: 180000 }); }
+  catch (e) { throw new Error(`EBUNDLE: the command did not start (${e && e.message})`); }
+  const said = String(r.stderr || r.stdout || '').trim().split('\n').slice(-6).join('\n').slice(-800);
+  if (r.code !== 0) throw new Error(`EBUNDLE: the command stopped with code ${r.code}${said ? `: ${said}` : ''}`);
+  const path = `${trim(dir)}/${spec.file.replace(/\\/g, '/')}`;
+  try { return await desktop.fs.readFile(path, 'utf8'); }
+  catch (e) { throw new Error(`EBUNDLE: the command ran but ${spec.file} could not be read (${e && e.message})`); }
+}

@@ -69,6 +69,9 @@ function take(docs, entry, missing) {
 /** A folder link as stored: { root, base }, two paths of at most 1,000 characters, or null. */
 const folderOf = f => (f && typeof f === 'object' && [f.root, f.base].every(x => typeof x === 'string' && x.length > 0 && x.length <= 1000 && !/[\u0000-\u001f]/.test(x)) ? { root: f.root, base: f.base, single: f.single === true } : null);
 
+/** A governed repository's export as stored: { dir, command, file }, short strings, or null. */
+const exporterOf = x => (x && typeof x === 'object' && [x.dir, x.command, x.file].every(v => typeof v === 'string' && v.length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v)) ? { dir: x.dir, command: x.command, file: x.file } : null);
+
 /** Session { ws, source, suggestions, guideDone, threads } → documents. */
 export function toDocs(session, { savedAt } = {}) {
   const b = JSON.parse(exportBundle(session.ws, { now: savedAt, tool: null }));
@@ -85,7 +88,8 @@ export function toDocs(session, { savedAt } = {}) {
 
   const meta = {
     v: 1, source: session.source, savedAt: savedAt ?? null, guideDone: session.guideDone === true,
-    folder: folderOf(session.folder),                     // P7: the folder on the computer this workspace is the copy of
+    folder: folderOf(session.folder),
+    exporter: exporterOf(session.exporter),              // a governed repository whose own command writes the bundle                     // P7: the folder on the computer this workspace is the copy of
     config: b.config, files, registry,
     changeSets: b.changeSets.map(cs => put(docs, `ws.cs.${safe(cs.id)}`, cs)),
     history: b.history.map(h => put(docs, `ws.h.${safe(h.id)}`, h)),
@@ -122,7 +126,7 @@ export function fromDocs(docs, { today } = {}) {
   let ws;
   try { ws = importBundle(JSON.stringify(bundle), { today }); }
   catch (e) { throw new StoreError('damaged', `the saved workspace does not open: ${e.message}`); }
-  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads, candidates: sane(candidates && candidates.items), folder: folderOf(meta.folder) };
+  return { ws, source: meta.source === 'own' ? 'own' : 'example', suggestions: suggestions.items || [], guideDone: meta.guideDone === true, threads, candidates: sane(candidates && candidates.items), folder: folderOf(meta.folder), exporter: exporterOf(meta.exporter) };
 }
 
 /** What to write and what to delete to turn `prev` into `next`. */

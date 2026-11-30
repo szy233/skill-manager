@@ -32,7 +32,7 @@ import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 import { relationsView, renderRelations } from './relations.js';
-import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf, syncedOf, isSynced } from './desktop.js';
+import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, runBundle } from './desktop.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
@@ -40,7 +40,7 @@ const state = createState({
   signals: null, shapeOpen: false, trashOpen: false, panel: null,                          // panel: the open handoff panel { threadId, saved, filename, mode, problem }                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null, view: 'structure', relLine: null,   // what is on screen; view: 'structure' | 'relations'
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
-  app: false, install: 'unavailable', folder: null,                                     // P7: in the desktop app; whether it can be installed; the folder { root, base } this workspace is a copy of
+  app: false, install: 'unavailable', folder: null, exporter: null,                                     // P7: in the desktop app; whether it can be installed; the folder { root, base } this workspace is a copy of
 });
 
 // ---------- actions ----------
@@ -60,6 +60,7 @@ const actions = {
   onInstall: () => { if (desktop && desktop.install) desktop.install.request().then(answer => { if (answer === 'installed') state.set({ install: 'installed' }); }).catch(() => {}); },
   onReloadFolder: () => reloadFolder(),
   onUnlinkFolder: () => unlinkFolder(),
+  onRerunBundle: () => { const { exporter } = state.get(); if (exporter) exportBundleOf(exporter); },
   onTidy: () => openTidy(),
   onBudget: key => openCap(key),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
@@ -617,8 +618,8 @@ state.subscribe((next, prev) => {
       onDone: () => { state.set({ guideDone: true }); persist(); },
     }));
   }
-  if (next.ws !== prev.ws || next.install !== prev.install || next.folder !== prev.folder || next.app !== prev.app) {
-    renderBar(el('bar'), next.ws, actions, { install: next.install, folder: next.folder, app: next.app });
+  if (next.ws !== prev.ws || next.install !== prev.install || next.folder !== prev.folder || next.app !== prev.app || next.exporter !== prev.exporter) {
+    renderBar(el('bar'), next.ws, actions, { install: next.install, folder: next.folder, app: next.app, exporter: next.exporter });
     const skills = next.ws.tree.children;
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
@@ -688,7 +689,7 @@ function dropNotice(match) {
 // ---------- keeping the session between visits ----------
 let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
 let changedWhileLoading = false, openedWhileLoading = false;
-const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates, folder: s.folder }; };
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates, folder: s.folder, exporter: s.exporter }; };
 /** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
 function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
@@ -732,12 +733,12 @@ function askWhichToKeep(saved) {
 
 // ---------- bringing in a skill ----------
 /** Replace what is on screen. Suggestions belong to the workspace they were written for, so they go with it. */
-function replaceWith(ws, source, notes, folder = null) {
+function replaceWith(ws, source, notes, folder = null, exporter = null) {
   closeDialog();
   if (abortTurn) abortTurn();                                          // a reply on its way belongs to the old workspace
   currentRun = null; abortTurn = null;
   // A workspace opened any other way than from a folder on the computer is linked to no folder.
-  showWorkspace(ws, source, { suggestions: [], threads: [], candidates: [], signals: null, shapeOpen: false, threadId: null, running: null, folder });
+  showWorkspace(ws, source, { suggestions: [], threads: [], candidates: [], signals: null, shapeOpen: false, threadId: null, running: null, folder, exporter });
   dropNotice(n => n.id === 'land' || n.id === 'written' || n.id === 'desktop');
   dropNotice(n => n.id.startsWith('intake-'));
   notes.forEach((text, i) => setNotice({ id: `intake-${i}`, text, dismiss: () => dropNotice(`intake-${i}`) }));
@@ -755,8 +756,8 @@ function askReplace(then) {
       h('button', { type: 'button', class: 'solid', id: 'confirm-replace', onclick: then }, T.switcher.confirm)),
   ] });
 }
-const replaceCarefully = (ws, source, notes, folder = null) => {
-  const put = () => replaceWith(ws, source, notes, folder);
+const replaceCarefully = (ws, source, notes, folder = null, exporter = null) => {
+  const put = () => replaceWith(ws, source, notes, folder, exporter);
   const s = state.get();
   const hasWork = s.source === 'own' || s.ws.history.length > 0 || s.threads.some(t => draftOf(t, s.ws));
   if (hasWork) askReplace(put); else put();
@@ -839,7 +840,15 @@ async function openFolder(root) {
   if (read.kind !== 'files') return refuse(T.intake.empty);
   // A folder run by its own flow (a skill-bubble.config.json with landing: export, here or up to two
   // folders above) is opened as that config says and never linked: the page does not write it.
-  const governed = await governedConfig(root);
+  const found = await governedConfig(root);
+  const governed = found && found.config;
+  const spec = found && bundleSpec(governed);
+  if (spec) return offerBundle({ dir: found.dir, command: spec.command, file: spec.file }, () => openGoverned(read, got, governed));
+  return openGoverned(read, got, governed, root);
+}
+/** Open what was read from a folder: linked for writing, unless its own flow governs it. */
+function openGoverned(read, got, governed, root) {
+  const refuse = message => { const shown = document.querySelector('#dialog-root .dialog-error'); if (shown) shown.textContent = message; else openSwitcher(message); };
   let ws;
   try { ws = openWorkspace({ files: read.files, ...(governed ? { config: governed } : {}) }); }
   catch { try { ws = governed ? openWorkspace({ files: read.files, config: { landing: 'export' } }) : null; } catch { ws = null; } }
@@ -850,19 +859,46 @@ async function openFolder(root) {
   if (governed) { replaceCarefully(ws, 'own', notes, null); setNotice({ id: 'desktop', text: T.desktop.governed, dismiss: () => dropNotice('desktop') }); return; }
   replaceCarefully(ws, 'own', notes, { root: root.replace(/\\/g, '/').replace(/\/+$/, ''), base: got.base, single: got.single });
 }
-/** The config of a folder that its own flow governs, or null. */
+/** The config of a folder that its own flow governs, and the folder that holds it: { config, dir }, or null. */
 async function governedConfig(root) {
   let dir = root.replace(/\\/g, '/').replace(/\/+$/, '');
   for (let up = 0; up < 3 && dir; up++) {
     try {
       if (await desktop.fs.exists(`${dir}/skill-bubble.config.json`)) {
         const config = JSON.parse(await desktop.fs.readFile(`${dir}/skill-bubble.config.json`, 'utf8'));
-        return config && config.landing === 'export' ? config : null;
+        return config && config.landing === 'export' ? { config, dir } : null;
       }
     } catch { return null; }
     dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
   }
   return null;
+}
+
+/** Show the repository's own export command, and run it only on a press. */
+function offerBundle(exporter, folderOnly) {
+  openDialog({ title: T.desktop.bundleTitle, content: [
+    h('p', {}, T.desktop.bundleHow),
+    h('pre', { class: 'bundle-command' }, `${exporter.dir}\n$ ${exporter.command}\n→ ${exporter.file}`),
+    h('p', { class: 'dialog-error', role: 'alert' }),
+    h('div', { class: 'dialog-actions' },
+      h('button', { type: 'button', class: 'quiet', id: 'governed-folder-only', onclick: () => { closeDialog(); folderOnly(); } }, T.desktop.bundleFolderOnly),
+      h('button', { type: 'button', class: 'solid', id: 'run-bundle', onclick: () => { closeDialog(); exportBundleOf(exporter); } }, T.desktop.bundleRun)),
+  ] });
+}
+
+/** Run a repository's own export and open the bundle it wrote; the workspace remembers how, for the next round. */
+async function exportBundleOf(exporter) {
+  if (!desktop || !desktop.fs || !desktop.childProcess) { noAccess(); return; }
+  setNotice({ id: 'bundle', text: T.desktop.bundleRunning });
+  let text, ws;
+  try { text = await runBundle(desktop, { dir: exporter.dir, spec: exporter, platform }); ws = importBundle(text); }
+  catch (e) {
+    if (refused(e)) { dropNotice('bundle'); noAccess(); return; }
+    setNotice({ id: 'bundle', tone: 'warn', text: T.desktop.bundleFailed(String(e && e.message).replace(/^EBUNDLE:\s*/, '')), dismiss: () => dropNotice('bundle') });
+    return;
+  }
+  replaceCarefully(ws, 'own', [T.desktop.bundleDone(exporter.file)], null, exporter);
+  setNotice({ id: 'bundle', text: T.desktop.bundleDone(exporter.file), dismiss: () => dropNotice('bundle') });
 }
 const reloadFolder = () => { const { folder } = state.get(); dropNotice('land'); if (folder) openFolder(folder.root); };
 
@@ -1008,7 +1044,7 @@ if (found.error) {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
     threads: [...waited.threads, ...(found.session.threads || [])],
     candidates: found.session.candidates || [], signals: null,
-    running: null, folder: found.session.folder || null,
+    running: null, folder: found.session.folder || null, exporter: found.session.exporter || null,
     guideDone: found.session.guideDone || waited.guideDone,
   });
 }

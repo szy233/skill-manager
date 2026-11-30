@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -163,4 +163,32 @@ test('skills that Claude Code downloads from claude.ai (.claude/skills/synced) a
   assert.deepEqual(syncedOf(planWrite({ base: '~/notes/synced', changes: [{ path: 'x/SKILL.md', before: 'a', after: 'b' }] })), [], 'only the folder Claude Code syncs into');
   assert.equal(isSynced('~/.claude/skills', 'synced/theirs/SKILL.md'), true);
   assert.equal(isSynced('~/.claude/skills', 'mine/SKILL.md'), false);
+});
+
+// ---- a governed repository exports its own bundle ----
+test('a governed config may name the command that writes its bundle; anything odd in it is refused', () => {
+  assert.deepEqual(bundleSpec({ landing: 'export', bundle: { command: 'node tools/export_bundle.mjs', file: 'dist/x.bundle.json' } }), { command: 'node tools/export_bundle.mjs', file: 'dist/x.bundle.json' });
+  for (const bundle of [undefined, null, 'x', { command: '' , file: 'a.json' }, { command: 'a\nb', file: 'a.json' }, { command: 'x'.repeat(501), file: 'a.json' },
+    { command: 'x', file: '../a.json' }, { command: 'x', file: '/abs/a.json' }, { command: 'x', file: 'a.txt' }, { command: 'x' }]) {
+    assert.equal(bundleSpec({ landing: 'export', bundle }), null, JSON.stringify(bundle));
+  }
+  assert.equal(bundleSpec({ landing: 'direct', bundle: { command: 'x', file: 'a.json' } }), null, 'only for a folder its own flow governs');
+});
+
+test('the command runs in a login shell on a Mac (where node lives on the PATH), plainly on Windows', () => {
+  assert.equal(shellCommand('darwin', "node tools/export_bundle.mjs"), "/bin/zsh -ilc 'node tools/export_bundle.mjs'");
+  assert.equal(shellCommand('darwin', "echo 'a'"), "/bin/zsh -ilc 'echo '\\''a'\\'''");
+  assert.equal(shellCommand('linux', 'make bundle'), "/bin/bash -lc 'make bundle'");
+  assert.equal(shellCommand('win32', 'node tools\\export.mjs'), 'node tools\\export.mjs');
+});
+
+test('running it reads the bundle it wrote; a failure says what the command printed', async () => {
+  const ok = fakeDesktop({ onExec: (cmd, options, { disk, enc }) => { disk.set(`${options.cwd}/dist/b.json`, enc.encode('{"format":"x"}')); return { stdout: 'wrote it', stderr: '', code: 0 }; } });
+  const spec = { command: 'node tools/export_bundle.mjs', file: 'dist/b.json' };
+  assert.equal(await runBundle(ok, { dir: '~/repo', spec, platform: 'darwin' }), '{"format":"x"}');
+  assert.match(ok.commands[0], /^\/bin\/zsh -ilc 'node tools\/export_bundle\.mjs'$/);
+  const bad = fakeDesktop({ onExec: () => ({ stdout: '', stderr: 'Error: Cannot find module x\n    at line 1', code: 1 }) });
+  await assert.rejects(runBundle(bad, { dir: '~/repo', spec, platform: 'darwin' }), /EBUNDLE: .*Cannot find module x/);
+  const silent = fakeDesktop({ onExec: () => ({ stdout: '', stderr: '', code: 0 }) });
+  await assert.rejects(runBundle(silent, { dir: '~/repo', spec, platform: 'darwin' }), /EBUNDLE: .*dist\/b\.json/);
 });

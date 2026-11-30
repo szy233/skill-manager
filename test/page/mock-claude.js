@@ -125,7 +125,7 @@
       fs,
       shell: { trashItem: async p => { window.__trashed.push(p); disk.delete(norm(p)); }, showItemInFolder: async p => { window.__shown = p; } },
       os: { platform: async () => 'darwin', homedir: async () => '/Users/me' },
-      childProcess: { exec: async cmd => { window.__pickCommand = cmd; return window.__folderPick ? { stdout: window.__folderPick + '\n', code: 0 } : { stdout: '', code: 1 }; } },
+      childProcess: { exec: async (cmd, options) => { if (window.__onExec && !/choose folder|FolderBrowserDialog/.test(cmd)) return window.__onExec(cmd, options); window.__pickCommand = cmd; return window.__folderPick ? { stdout: window.__folderPick + '\n', code: 0 } : { stdout: '', code: 1 }; } },
       permissions: { state: async () => (denied0() ? 'denied' : 'granted'), manage: async () => { window.__managed = true; } },
       window: { setOptions: async o => { window.__windowOptions = o; return { applied: 'now', reloading: false, options: o }; } },
       app: { dock: { setIcon: async url => { window.__dockIcon = url; return { written: true }; } } },

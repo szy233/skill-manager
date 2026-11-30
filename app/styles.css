@@ -551,3 +551,6 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .suggestion-foot .suggestion-delete:disabled { opacity: .4; cursor: default; }
 .suggestion-confirm { border-top: 1px solid var(--rule); margin-top: var(--s2); padding-top: var(--s2); font: 400 12px/1.5 var(--ui); color: var(--ink); }
 .suggestion-confirm p { margin: 0 0 var(--s2); }
+
+/* The command a repository runs to export its bundle, shown before it runs. */
+.bundle-command { font: 400 12px/1.5 ui-monospace, Menlo, monospace; background: var(--desk); border: 1px solid var(--rule); border-radius: 4px; padding: var(--s2) var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; }

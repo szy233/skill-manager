@@ -2,7 +2,7 @@
 // Paths are kept as written ('~/x/y'); folders exist when a file lies under them or mkdir made them.
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { ignoreBOM: true });
 
-export function fakeDesktop({ files = {}, platform = 'darwin', home = '/Users/me', failWrite = null, failRead = null, failTrash = false, folderPick = null } = {}) {
+export function fakeDesktop({ files = {}, platform = 'darwin', home = '/Users/me', failWrite = null, failRead = null, failTrash = false, folderPick = null, onExec = null } = {}) {
   const disk = new Map(Object.entries(files).map(([p, v]) => [p, typeof v === 'string' ? enc.encode(v) : v]));
   const dirs = new Set(), links = new Set(), trash = [];
   const norm = p => String(p).replace(/\/+$/, '');
@@ -36,7 +36,7 @@ export function fakeDesktop({ files = {}, platform = 'darwin', home = '/Users/me
   };
   const os = { platform: async () => platform, homedir: async () => home };
   const commands = [];
-  const childProcess = { async exec(cmd) { commands.push(cmd); return folderPick === null ? { stdout: '', stderr: 'User canceled.', code: 1, signal: null, truncated: false } : { stdout: folderPick + '\n', stderr: '', code: 0, signal: null, truncated: false }; } };
+  const childProcess = { async exec(cmd, options) { commands.push(cmd); if (onExec) return onExec(cmd, options, { disk, enc }); return folderPick === null ? { stdout: '', stderr: 'User canceled.', code: 1, signal: null, truncated: false } : { stdout: folderPick + '\n', stderr: '', code: 0, signal: null, truncated: false }; } };
   return {
     fs, shell, os, childProcess, disk, trash, commands,
     text: p => (disk.has(p) ? dec.decode(disk.get(p)) : undefined),
