@@ -89,6 +89,8 @@ export const T = {
     noAccess: '这个应用现在不能读写这台电脑上的文件（没有得到允许，或者你所在的组织不开放）。仍然可以把文件夹拖进来，落地后下载新版。',
     manage: '打开权限设置',
     unlink: '断开文件夹，改为下载',
+    syncedOpen: names => `${names} 是 Claude Code 从你的 claude.ai 账号同步下来的（.claude/skills/synced），在这里只能看、提建议，不会写回：同步只下不上，写了也会在下次同步时被覆盖。`,
+    syncedLand: files => `这次落地会改到从 claude.ai 同步下来的文件（${files}），所以什么都没写。要改它们，就断开文件夹改为下载，再把下载的 zip 上传到 claude.ai 的「技能」里；Claude Code 会自动拉到新版。`,
     unlinkHint: '这个工作区连着电脑上的一个文件夹，但这里不能写它。断开以后，落地照常，改动用下载拿走。',
     outside: (files, parent) => `这次落地要在你打开的 skill 文件夹之外新建 ${files}，所以什么都没写。请改为打开它的上一层文件夹（${parent}），再落地。`,
     trashFailed: message => `废纸篓不接收这个文件，所以什么都没改：${message}`,

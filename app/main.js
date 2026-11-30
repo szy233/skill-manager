@@ -32,7 +32,7 @@ import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 import { relationsView, renderRelations } from './relations.js';
-import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf } from './desktop.js';
+import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf, syncedOf, isSynced } from './desktop.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
@@ -835,7 +835,8 @@ async function openFolder(root) {
   catch { try { ws = governed ? openWorkspace({ files: read.files, config: { landing: 'export' } }) : null; } catch { ws = null; } }
   if (!ws) return refuse(T.intake.broken(''));
   if (!ws.tree.children.length) return refuse(T.intake.empty);
-  const notes = [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : [])];
+  const fromClaudeAi = ws.tree.children.filter(n => isSynced(got.base, n.file)).map(n => n.name);
+  const notes = [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : []), ...(fromClaudeAi.length ? [T.desktop.syncedOpen(fromClaudeAi.join('、'))] : [])];
   if (governed) { replaceCarefully(ws, 'own', notes, null); setNotice({ id: 'desktop', text: T.desktop.governed, dismiss: () => dropNotice('desktop') }); return; }
   replaceCarefully(ws, 'own', notes, { root: root.replace(/\\/g, '/').replace(/\/+$/, ''), base: got.base, single: got.single });
 }
@@ -865,6 +866,12 @@ async function writeFolder(folder, before, after) {
   const plan = planWrite({ base: folder.base, changes: Object.keys(after).map(path => ({ path, before: before[path] ?? null, after: after[path] ?? null })) });
   if (!plan.length) return true;
   // A one-skill folder holds that skill only: a new skill beside it would be outside what was opened.
+  // What Claude Code syncs down from claude.ai is read here, never written: an edit there is lost at the next sync.
+  const synced = syncedOf(plan);
+  if (synced.length) {
+    setNotice({ id: 'land', tone: 'warn', text: T.desktop.syncedLand(synced.join('、')), actions: [{ label: T.desktop.unlink, run: unlinkFolder }], dismiss: () => dropNotice('land') });
+    return false;
+  }
   const outside = outsideOf(folder, plan);
   if (outside.length) {
     setNotice({ id: 'land', tone: 'warn', text: T.desktop.outside(outside.join('、'), folder.base), dismiss: () => dropNotice('land') });

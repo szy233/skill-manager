@@ -81,6 +81,14 @@ export function outsideOf(folder, plan) {
   return plan.filter(p => !p.rel.startsWith(own)).map(p => p.rel);
 }
 
+// Claude Code downloads the skills of the person's claude.ai account into .claude/skills/synced and never
+// uploads them: an edit there is lost at the next sync. Those files are read, never written back.
+const SYNCED = /(^|\/)\.claude\/skills\/synced(\/|$)/;
+/** Whether the file at `rel` under `base` is one Claude Code syncs down from claude.ai. */
+export const isSynced = (base, rel) => SYNCED.test(join(base, rel));
+/** The files of a plan that are synced from claude.ai. [rel] */
+export const syncedOf = plan => plan.filter(p => SYNCED.test(p.abs)).map(p => p.rel);
+
 // A byte-order mark is not a change.
 const bare = t => String(t).replace(/^\uFEFF/, '');
 

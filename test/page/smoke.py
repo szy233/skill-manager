@@ -1787,8 +1787,37 @@ def test_desktop_review(browser):
     context.close()
 
 
+def test_desktop_synced(browser):
+    # skills Claude Code syncs down from claude.ai are shown, but a landing that touches them writes nothing
+    context, page = scripted(browser, "MERGE_5_6", flag="desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.evaluate("""() => {
+      for (const [k, v] of [...window.__disk]) if (k.startsWith('~/skills/reading-notes/')) window.__disk.set(k.replace('~/skills/', '~/.claude/skills/synced/'), v);
+      window.__disk.set('~/.claude/skills/mine/SKILL.md', '---\\nname: mine\\ndescription: d\\n---\\n# Mine\\n\\n1. A rule of my own that is long enough.\\n');
+    }""")
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/.claude/skills'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector("#bar .bar-folder")
+    notes = page.locator("#notices").inner_text()
+    check("opening says which skills come from claude.ai and stay read-only", "claude.ai" in notes and "reading-notes" in notes, notes)
+    check("they are still in the workspace", page.locator("#view-switch").is_visible())
+    before = page.evaluate("window.__disk.get('~/.claude/skills/synced/reading-notes/SKILL.md')")
+    start_thread(page, text="把第 5 步和第 6 步合成一步")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#zone-changes .accept").first.click()
+    page.locator("#land").click()
+    page.wait_for_selector('[data-notice="land"]')
+    text = page.locator('[data-notice="land"]').inner_text()
+    check("a landing on a synced skill is refused, saying where to change it", "claude.ai" in text and "synced/reading-notes/SKILL.md" in text, text)
+    check("and nothing was written", page.evaluate("window.__disk.get('~/.claude/skills/synced/reading-notes/SKILL.md')") == before)
+    check("the notice offers to drop the link and download instead", page.locator('[data-notice="land"] button:has-text("断开文件夹，改为下载")').count() == 1)
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

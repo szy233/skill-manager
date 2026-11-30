@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -149,4 +149,18 @@ test('review M8: a file that starts with a byte-order mark is not taken for one 
   const read = readEntries((await readFolder(d.fs, '~/s/a')).entries);
   const plan = planWrite({ base: '~/s', changes: [{ path: 'a/SKILL.md', before: read.files.get('a/SKILL.md'), after: SKILL + 'more\n' }] });
   assert.deepEqual(await checkDisk(d.fs, plan), []);
+});
+
+test('skills that Claude Code downloads from claude.ai (.claude/skills/synced) are never written back', () => {
+  const plan = planWrite({ base: '~/.claude/skills', changes: [
+    { path: 'synced/theirs/SKILL.md', before: 'a', after: 'b' },
+    { path: 'mine/SKILL.md', before: 'a', after: 'b' },
+    { path: 'synced/new/SKILL.md', before: null, after: 'c' },
+  ] });
+  assert.deepEqual(syncedOf(plan), ['synced/theirs/SKILL.md', 'synced/new/SKILL.md']);
+  assert.deepEqual(syncedOf(planWrite({ base: '/Users/me/.claude/skills/synced', changes: [{ path: 'x/SKILL.md', before: 'a', after: 'b' }] })), ['x/SKILL.md']);
+  assert.deepEqual(syncedOf(planWrite({ base: 'C:/Users/me/.claude/skills', changes: [{ path: 'synced/x/SKILL.md', before: 'a', after: 'b' }] })), ['synced/x/SKILL.md']);
+  assert.deepEqual(syncedOf(planWrite({ base: '~/notes/synced', changes: [{ path: 'x/SKILL.md', before: 'a', after: 'b' }] })), [], 'only the folder Claude Code syncs into');
+  assert.equal(isSynced('~/.claude/skills', 'synced/theirs/SKILL.md'), true);
+  assert.equal(isSynced('~/.claude/skills', 'mine/SKILL.md'), false);
 });
