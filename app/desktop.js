@@ -202,7 +202,7 @@ export async function pickFolder(desktop) {
 // ---------- finding the skills on this computer ----------
 // The places Claude Code reads skills from, and the folders this person has opened before. Only
 // SKILL.md files are read, only their start matters, and every place that cannot be read is skipped.
-const MAX_SKILL_BYTES = 200 * 1024, MAX_PER_PLACE = 200;
+const MAX_SKILL_BYTES = 200 * 1024, MAX_PER_PLACE = 200, MAX_FOLDERS = 500;   // folders looked into per remembered folder
 const VERSIONISH = /^(v?\d+(\.\d+)*([-+.].*)?|[0-9a-f]{7,40})$/i;
 
 function firstSentence(text) {
@@ -268,10 +268,12 @@ export async function findSkills(fs, { home, recent = [] } = {}) {
   add({ dir: `${own}/synced`, kind: 'synced', label: '', readOnly: true, skills: await skillsIn(fs, `${own}/synced`) });
 
   const plugins = [];
-  let budget = MAX_PER_PLACE;
+  let budget = MAX_PER_PLACE, looked = 0;
   async function walkPlugins(dir, depth) {
-    if (depth > 6 || budget <= 0) return;
+    if (depth > 6 || budget <= 0 || looked >= MAX_FOLDERS) return;
+    looked++;
     for (const name of (await children(fs, dir)) || []) {
+      if (looked >= MAX_FOLDERS) return;
       if (name.startsWith('.') || isJunkFolder(name) || (depth === 0 && name === 'marketplaces')) continue;
       if (name === 'skills') {
         const skills = (await skillsIn(fs, `${dir}/skills`)).slice(0, budget);
@@ -297,14 +299,16 @@ export async function findSkills(fs, { home, recent = [] } = {}) {
       continue;
     }
     const found = new Map();                       // holding folder -> skills
-    let count = 0;
+    let count = 0, visited = 0;
     async function walk(dir, depth) {
-      if (depth > 3 || count >= MAX_PER_PLACE) return;
+      if (depth > 3 || count >= MAX_PER_PLACE || visited >= MAX_FOLDERS) return;
+      visited++;
       const names = await children(fs, dir);
       if (names === null) { if (dir === root) skipped.push(root); return; }
       for (const name of names) {
         if (isJunkFolder(name) || (name.startsWith('.') && name !== '.claude')) continue;
         const sub = `${dir}/${name}`;
+        if (visited >= MAX_FOLDERS) return;
         if (await hasSkill(fs, sub)) {
           const s = await readSkill(fs, sub);
           if (s && count < MAX_PER_PLACE) { count++; if (!found.has(dir)) found.set(dir, []); found.get(dir).push(s); }

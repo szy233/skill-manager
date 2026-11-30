@@ -301,3 +301,25 @@ test('skills inside plugins are read but never written back: a plugin update wou
   assert.equal(isPlugin('/Users/me/.claude/plugins/cache/m/tools/1.0.0/skills', 'delta/SKILL.md'), true);
   assert.equal(isPlugin('/Users/me/code/plugins', 'x/SKILL.md'), false);
 });
+
+test('findSkills: a huge remembered folder is searched only so far, and what was found still shows', async () => {
+  const files = { '/Users/me/big/a0/SKILL.md': sk('first') };
+  for (let i = 0; i < 700; i++) files[`/Users/me/big/z${String(i).padStart(3, '0')}/deep/file.txt`] = 'x';
+  const d = fakeDesktop({ files });
+  let reads = 0;
+  const counted = { ...d.fs, readdir: async p => { reads++; return d.fs.readdir(p); } };
+  const { groups } = await findSkills(counted, { home: H, recent: ['/Users/me/big'] });
+  assert.deepEqual(groups.find(g => g.kind === 'recent').skills.map(s => s.name), ['first']);
+  assert.ok(reads <= 520, `read ${reads} folders`);
+});
+
+test('findSkills: a crowded plugins folder is searched only so far too', async () => {
+  const files = { [`${H}/.claude/plugins/cache/m/p/1.0.0/skills/one/SKILL.md`]: sk('one') };
+  for (let i = 0; i < 700; i++) files[`${H}/.claude/plugins/data/x${String(i).padStart(3, '0')}/deep/f.txt`] = 'x';
+  const d = fakeDesktop({ files });
+  let reads = 0;
+  const counted = { ...d.fs, readdir: async p => { reads++; return d.fs.readdir(p); } };
+  const { groups } = await findSkills(counted, { home: H });
+  assert.deepEqual(groups.find(g => g.kind === 'plugin').skills.map(s => s.name), ['one']);
+  assert.ok(reads <= 520, `read ${reads} folders`);
+});
