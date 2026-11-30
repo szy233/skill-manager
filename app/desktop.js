@@ -8,6 +8,8 @@
 
 import { isJunk, isJunkFolder } from './intake.js';
 import { sha1Hex } from '../core/sha1.js';
+import { parseFrontmatter } from '../core/frontmatter.js';
+import { countWords, bodyOf } from '../core/words.js';
 
 // Windows paths come back with backslashes; the platform takes forward ones everywhere, so every path is kept that way.
 const trim = p => String(p).replace(/\\/g, '/').replace(/\/+$/, '') || '/';
@@ -171,6 +173,127 @@ export async function pickFolder(desktop) {
   } catch { return null; }
 }
 
+
+// ---------- finding the skills on this computer ----------
+// The places Claude Code reads skills from, and the folders this person has opened before. Only
+// SKILL.md files are read, only their start matters, and every place that cannot be read is skipped.
+const PLUGINS = /(^|\/)\.claude\/plugins(\/|$)/;
+const MAX_SKILL_BYTES = 200 * 1024, MAX_PER_PLACE = 200;
+const VERSIONISH = /^(v?\d+(\.\d+)*([-+.].*)?|[0-9a-f]{7,40})$/i;
+
+function firstSentence(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const m = /^.*?[。！？.!?](?=\s|$)/u.exec(t);
+  const s = m ? m[0] : t;
+  return s.length > 120 ? s.slice(0, 119) + '…' : s;
+}
+async function children(fs, dir) {
+  try { return (await fs.readdir(dir)).filter(e => e.isDirectory && !e.isSymbolicLink).map(e => e.name).sort(); }
+  catch { return null; }
+}
+/** One skill folder, read: { name, folder, dir, description, words }, or null when its SKILL.md cannot be read. */
+async function readSkill(fs, dir) {
+  try {
+    const info = await fs.stat(`${dir}/SKILL.md`);
+    if (!info.isFile || info.size > MAX_SKILL_BYTES) return null;
+    const text = await fs.readFile(`${dir}/SKILL.md`, 'utf8');
+    const { meta } = parseFrontmatter(text);
+    const folder = basename(dir);
+    const name = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : folder;
+    return { name, folder, dir, description: firstSentence(meta.description), words: countWords(bodyOf(text)) };
+  } catch { return null; }
+}
+const hasSkill = async (fs, dir) => { try { return await fs.exists(`${dir}/SKILL.md`); } catch { return false; } };
+/** The skill folders directly under `dir`, read. */
+async function skillsIn(fs, dir, skip = () => false) {
+  const out = [];
+  for (const name of (await children(fs, dir)) || []) {
+    if (out.length >= MAX_PER_PLACE) break;
+    if (skip(name) || isJunkFolder(name) || !(await hasSkill(fs, `${dir}/${name}`))) continue;
+    const s = await readSkill(fs, `${dir}/${name}`);
+    if (s) out.push(s);
+  }
+  return out;
+}
+/** The name a plugin goes by: its plugin.json, else the folder above skills/ (above a version folder). */
+async function pluginName(fs, dir) {
+  try {
+    const j = JSON.parse(await fs.readFile(`${dir}/.claude-plugin/plugin.json`, 'utf8'));
+    if (j && typeof j.name === 'string' && j.name.trim()) return j.name.trim().slice(0, 80);
+  } catch { /* no manifest */ }
+  const own = basename(dir);
+  return VERSIONISH.test(own) ? basename(dirname(dir)) || own : own;
+}
+
+/**
+ * The skills on this computer, by where they are: { groups, skipped }. A group is the folder that holds
+ * skill folders — { dir, kind: 'mine' | 'synced' | 'plugin' | 'recent', label, readOnly, skills }; skills
+ * are [{ name, folder, dir, description, words }]. `recent` are folders opened before; one that cannot be
+ * read is named in `skipped`. A skill found from two places is listed once, under the first.
+ */
+export async function findSkills(fs, { home, recent = [] } = {}) {
+  home = trim(home);
+  const groups = [], skipped = [], seen = new Set();
+  const add = (g) => {
+    const skills = g.skills.filter(s => !seen.has(s.dir));
+    for (const s of skills) seen.add(s.dir);
+    if (skills.length) groups.push({ ...g, skills });
+  };
+  const own = `${home}/.claude/skills`;
+  add({ dir: own, kind: 'mine', label: '', readOnly: false, skills: await skillsIn(fs, own, n => n === 'synced') });
+  add({ dir: `${own}/synced`, kind: 'synced', label: '', readOnly: true, skills: await skillsIn(fs, `${own}/synced`) });
+
+  const plugins = [];
+  let budget = MAX_PER_PLACE;
+  async function walkPlugins(dir, depth) {
+    if (depth > 6 || budget <= 0) return;
+    for (const name of (await children(fs, dir)) || []) {
+      if (name.startsWith('.') || isJunkFolder(name) || (depth === 0 && name === 'marketplaces')) continue;
+      if (name === 'skills') {
+        const skills = (await skillsIn(fs, `${dir}/skills`)).slice(0, budget);
+        budget -= skills.length;
+        if (skills.length) plugins.push({ dir: `${dir}/skills`, kind: 'plugin', label: await pluginName(fs, dir), readOnly: true, skills });
+        continue;
+      }
+      await walkPlugins(`${dir}/${name}`, depth + 1);
+    }
+  }
+  await walkPlugins(`${home}/.claude/plugins`, 0);
+  plugins.forEach(add);
+
+  for (const raw of recent) {
+    const root = trim(raw);
+    let isDir = false;
+    try { isDir = (await fs.stat(root)).isDirectory; } catch { isDir = false; }
+    if (!isDir) { skipped.push(root); continue; }
+    const readOnly = SYNCED.test(root) || PLUGINS.test(root);
+    if (await hasSkill(fs, root)) {
+      const s = await readSkill(fs, root);
+      if (s) add({ dir: dirname(root) || '/', kind: 'recent', label: basename(root), readOnly, skills: [s] });
+      continue;
+    }
+    const found = new Map();                       // holding folder -> skills
+    let count = 0;
+    async function walk(dir, depth) {
+      if (depth > 3 || count >= MAX_PER_PLACE) return;
+      const names = await children(fs, dir);
+      if (names === null) { if (dir === root) skipped.push(root); return; }
+      for (const name of names) {
+        if (isJunkFolder(name) || (name.startsWith('.') && name !== '.claude')) continue;
+        const sub = `${dir}/${name}`;
+        if (await hasSkill(fs, sub)) {
+          const s = await readSkill(fs, sub);
+          if (s && count < MAX_PER_PLACE) { count++; if (!found.has(dir)) found.set(dir, []); found.get(dir).push(s); }
+          continue;
+        }
+        await walk(sub, depth + 1);
+      }
+    }
+    await walk(root, 0);
+    for (const dir of [...found.keys()].sort()) add({ dir, kind: 'recent', label: basename(root), readOnly: readOnly || SYNCED.test(dir) || PLUGINS.test(dir), skills: found.get(dir) });
+  }
+  return { groups, skipped };
+}
 
 // ---------- a repository run by its own flow exports its own bundle ----------
 // A governed config (landing: "export") may say how its bundle is made:

@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle, findSkills } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -191,4 +191,82 @@ test('running it reads the bundle it wrote; a failure says what the command prin
   await assert.rejects(runBundle(bad, { dir: '~/repo', spec, platform: 'darwin' }), /EBUNDLE: .*Cannot find module x/);
   const silent = fakeDesktop({ onExec: () => ({ stdout: '', stderr: '', code: 0 }) });
   await assert.rejects(runBundle(silent, { dir: '~/repo', spec, platform: 'darwin' }), /EBUNDLE: .*dist\/b\.json/);
+});
+
+// ---------- finding skills ----------
+const sk = (name, description = `${name} does things. More words here.`) => `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n\none two three\n`;
+const H = '/Users/me';
+
+test('findSkills: personal, synced and plugin skills each make a group; synced and plugin ones are read-only', async () => {
+  const d = fakeDesktop({ files: {
+    [`${H}/.claude/skills/alpha/SKILL.md`]: sk('alpha', 'Alpha notes. Second sentence.'),
+    [`${H}/.claude/skills/beta/SKILL.md`]: sk('beta'),
+    [`${H}/.claude/skills/synced/gamma/SKILL.md`]: sk('gamma'),
+    [`${H}/.claude/plugins/cache/mkt/tools/1.0.0/skills/delta/SKILL.md`]: sk('delta'),
+  } });
+  const { groups, skipped } = await findSkills(d.fs, { home: H });
+  assert.deepEqual(skipped, []);
+  const by = Object.fromEntries(groups.map(g => [g.kind, g]));
+  assert.deepEqual(by.mine.skills.map(s => s.name), ['alpha', 'beta']);
+  assert.equal(by.mine.dir, `${H}/.claude/skills`);
+  assert.equal(by.mine.readOnly, false);
+  assert.deepEqual(by.synced.skills.map(s => s.name), ['gamma']);
+  assert.equal(by.synced.readOnly, true);
+  assert.deepEqual(by.plugin.skills.map(s => s.name), ['delta']);
+  assert.equal(by.plugin.readOnly, true);
+  assert.equal(by.plugin.label, 'tools');
+  const alpha = by.mine.skills[0];
+  assert.equal(alpha.description, 'Alpha notes.');
+  assert.equal(alpha.folder, 'alpha');
+  assert.equal(alpha.dir, `${H}/.claude/skills/alpha`);
+  assert.equal(alpha.words, 5);   // the body below the frontmatter, counted as everywhere else
+});
+
+test('findSkills: a remembered repository is searched a few levels down, skipping .git and node_modules', async () => {
+  const d = fakeDesktop({ files: {
+    '/Users/me/code/repo/skills/one/SKILL.md': sk('one'),
+    '/Users/me/code/repo/skills/two/SKILL.md': sk('two'),
+    '/Users/me/code/repo/node_modules/x/SKILL.md': sk('x'),
+    '/Users/me/code/repo/.git/y/SKILL.md': sk('y'),
+    '/Users/me/code/repo/.claude/skills/three/SKILL.md': sk('three'),
+  } });
+  const { groups } = await findSkills(d.fs, { home: H, recent: ['/Users/me/code/repo'] });
+  const recent = groups.filter(g => g.kind === 'recent');
+  assert.deepEqual(recent.map(g => [g.dir, g.skills.map(s => s.name)]), [
+    ['/Users/me/code/repo/.claude/skills', ['three']],
+    ['/Users/me/code/repo/skills', ['one', 'two']],
+  ]);
+  assert.ok(recent.every(g => g.label === 'repo' && g.readOnly === false));
+});
+
+test('findSkills: a skill found twice is listed once; a remembered folder that is gone is skipped and named', async () => {
+  const d = fakeDesktop({ files: { [`${H}/.claude/skills/alpha/SKILL.md`]: sk('alpha') } });
+  const { groups, skipped } = await findSkills(d.fs, { home: H, recent: [`${H}/.claude/skills`, '/Users/me/gone'] });
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].kind, 'mine');
+  assert.deepEqual(skipped, ['/Users/me/gone']);
+});
+
+test('findSkills: a remembered folder that is itself a skill is listed under the folder that holds it', async () => {
+  const d = fakeDesktop({ files: { '/Users/me/work/solo/SKILL.md': sk('solo'), '/Users/me/work/other/SKILL.md': sk('other') } });
+  const { groups } = await findSkills(d.fs, { home: H, recent: ['/Users/me/work/solo'] });
+  assert.deepEqual(groups.map(g => [g.dir, g.label, g.skills.map(s => s.folder)]), [['/Users/me/work', 'solo', ['solo']]]);
+});
+
+test('findSkills: no frontmatter name falls back to the folder name; text from disk stays text; Windows paths use forward slashes', async () => {
+  const d = fakeDesktop({ home: 'C:\\Users\\me', files: { 'C:/Users/me/.claude/skills/raw/SKILL.md': '# <b>Raw</b>\n\nbody\n' } });
+  const { groups } = await findSkills(d.fs, { home: 'C:\\Users\\me' });
+  assert.equal(groups[0].dir, 'C:/Users/me/.claude/skills');
+  assert.equal(groups[0].skills[0].name, 'raw');
+  assert.equal(groups[0].skills[0].description, '');
+});
+
+test('findSkills: an unreadable or oversized SKILL.md is left out, and nothing throws', async () => {
+  const d = fakeDesktop({ files: {
+    [`${H}/.claude/skills/ok/SKILL.md`]: sk('ok'),
+    [`${H}/.claude/skills/big/SKILL.md`]: 'x'.repeat(300 * 1024),
+    [`${H}/.claude/skills/locked/SKILL.md`]: sk('locked'),
+  }, failRead: p => (p.includes('/locked/') ? 'EACCES' : null) });
+  const { groups } = await findSkills(d.fs, { home: H });
+  assert.deepEqual(groups[0].skills.map(s => s.name), ['ok']);
 });
