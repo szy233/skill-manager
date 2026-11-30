@@ -85,6 +85,7 @@
 | `index.html` `app/` | 网页：`main.js` 接线，`map.js` 结构图，`panel.js` 单元抽屉，`viewmodel.js` 把工作区整理成页面要的数据，`intake.js` `files.js` 读入拖进来的内容，`storage.js` `persist.js` 保存，`composer.js` `guide.js` 建议和指引，`threads.js` `prompt.js` `analysis.js` 一轮分析（发什么、怎么读回答），`review.js` `changes.js` 改动清单，`talk.js` 对话，`pack.js` 下载和导出，`handoff.js` 交给对话和导入回答，`candidates.js` `shape.js` AI 候选，`budget.js` 体量上限，`trash.js` 回收站，`text.js` 全部界面文字 |
 | `examples/reading-notes/` | 一个虚构的小 skill，做示例和测试数据 |
 | `examples/meeting-notes/` | 第二个示例：故意写得重复，用来试「整理」 |
+| `tools/release-plan.mjs` | 算出还缺哪些 GitHub Release，给 `.github/workflows/release.yml` 用 |
 | `tools/make-example.mjs` | 把两个示例打成 `app/example.json` 和 `app/example-repetitive.json`（`npm run example`） |
 | `test/` | 内核和页面逻辑的测试；`test/page/` 是浏览器里的整页检查 |
 
@@ -111,6 +112,10 @@ npm run test:page
 网页是一个 Claude artifact，由多个文件组成。发布这些文件，路径保持和仓库里一样：`index.html`、`app/` 下的全部文件（包括 `app/fonts/` 里的两套字体，SIL Open Font License）、`core/*.js`（不含 `core/node/`）。页面只从外部加载 cdnjs 上的四个库。给页面声明四项能力：`db`、`user`、`sample`、`downloads`（已有页面新增能力时，先声明再发布）。改了 `examples/` 之后先运行 `npm run example`。
 
 发布前先跑 `npm run example` 和 `npm run skill`，让 `app/` 里的两个示例整包和 `app/skill-manager.json` 与代码一致。
+
+## 发布版本
+
+在 `CHANGELOG.md` 里写好新版本的一节，把 `package.json` 的 `version` 改成它，合到 `main`。`.github/workflows/release.yml` 会在 GitHub 上打 `v<版本>` 标签，在第一个带这个版本号的提交上建 Release，附上在那个提交上构建的 `skill-manager.zip`，说明就是改动记录里的那一节。已经有 Release 的版本不会重复发；没写改动记录的版本号不发。在 Actions 里手动运行它，会补上缺的 Release。
 
 ## 用起来是什么样
 

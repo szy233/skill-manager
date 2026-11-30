@@ -1,0 +1,55 @@
+# Publish a GitHub Release for every version that CHANGELOG.md names and package.json on main has
+# carried, if it has none yet: tag the first commit that carried it, attach the companion skill
+# (dist/skill-manager.zip, built at that commit) and use the version's changelog section as notes.
+# Bumping "version" in package.json on main, with a changelog section for it, is the whole release step.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, CHANGELOG.md, .github/workflows/release.yml, tools/release-plan.mjs]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Find the missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASED="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')" \
+            node tools/release-plan.mjs > "$RUNNER_TEMP/plan.jsonl"
+          echo "missing releases:"; cut -c1-120 "$RUNNER_TEMP/plan.jsonl" || true
+
+      - name: Build and publish each one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            tag=$(jq -r .tag <<<"$line"); commit=$(jq -r .commit <<<"$line")
+            jq -r .notes <<<"$line" > "$RUNNER_TEMP/notes.md"
+            dir="$RUNNER_TEMP/build-$tag"
+            git worktree add --detach "$dir" "$commit"
+            (cd "$dir" && npm ci --ignore-scripts && npm run skill)
+            gh release create "$tag" "$dir/dist/skill-manager.zip" \
+              --target "$commit" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+            git worktree remove --force "$dir"
+          done < "$RUNNER_TEMP/plan.jsonl"
