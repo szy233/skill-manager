@@ -28,11 +28,12 @@ function commonDir(paths) {
  * the file on disk is `${base}/${path}`. A folder with a SKILL.md at its top is one skill: its own name
  * leads every path, as a drop gives. Junk (.git, .DS_Store …) is never read; symlinks are not followed.
  */
-export async function readFolder(fs, root, { maxFiles = 2000, maxBytes = 20e6 } = {}) {
+export async function readFolder(fs, root, { maxFiles = 2000, maxBytes = 20e6, only = null } = {}) {
   root = trim(root);
   const st = await fs.stat(root);
   if (!st.isDirectory) throw new Error(`ENOTDIR: ${root}`);
-  const single = await fs.exists(`${root}/SKILL.md`);
+  const chosen = Array.isArray(only) && only.length ? new Set(only) : null;   // several skills of one place: just these folders
+  const single = !chosen && await fs.exists(`${root}/SKILL.md`);
   const lead = single ? basename(root) : '';
   const entries = [], skipped = [];
   let bytes = 0;
@@ -40,6 +41,7 @@ export async function readFolder(fs, root, { maxFiles = 2000, maxBytes = 20e6 } 
     const list = (await fs.readdir(dir)).sort((a, b) => (a.isFile === b.isFile ? (a.name < b.name ? -1 : 1) : a.isFile ? -1 : 1));
     for (const e of list) {
       const path = rel ? `${rel}/${e.name}` : e.name;
+      if (chosen && !rel && !(e.isDirectory && chosen.has(e.name))) continue;
       if (e.isSymbolicLink) { skipped.push(join(lead, path)); continue; }
       if (e.isDirectory) { if (!isJunkFolder(e.name)) await walk(`${dir}/${e.name}`, path); continue; }
       if (isJunk(path)) continue;
@@ -58,6 +60,7 @@ export async function readFolder(fs, root, { maxFiles = 2000, maxBytes = 20e6 } 
   }
   await walk(root, '');
   if (single) return { entries, skipped, base: dirname(root) || '/', single: true };
+  if (chosen) return { entries, skipped, base: root, single: false };
   // A folder of skills: the folder that holds all their folders is the base.
   const parents = entries.filter(e => basename(e.path) === 'SKILL.md').map(e => dirname(dirname(e.path)));
   const common = parents.length && parents.every(Boolean) ? commonDir(parents) : '';
@@ -77,10 +80,26 @@ export function planWrite({ base, changes }) {
  * The files of a plan that would land outside the folder the person opened: when that folder is one
  * skill, a new skill beside it is not in it. [rel]
  */
-export function outsideOf(folder, plan) {
-  if (!folder || !folder.single) return [];
-  const own = basename(folder.root) + '/';
-  return plan.filter(p => !p.rel.startsWith(own)).map(p => p.rel);
+export function outsideOf(folder, plan, existing = new Set()) {
+  if (!folder) return [];
+  if (folder.single) {
+    const own = basename(folder.root) + '/';
+    return plan.filter(p => !p.rel.startsWith(own)).map(p => p.rel);
+  }
+  // Several skills chosen from one place: a skill there that was not chosen is not written; a new
+  // skill folder (not on disk yet) may be.
+  if (Array.isArray(folder.only) && folder.only.length) {
+    const chosen = new Set(folder.only);
+    return plan.filter(p => { const top = p.rel.split('/')[0]; return !chosen.has(top) && existing.has(top); }).map(p => p.rel);
+  }
+  return [];
+}
+/** The top folders of a plan's files that are already on disk under `base`. */
+export async function existingTops(fs, base, plan) {
+  const tops = [...new Set(plan.map(p => p.rel.split('/')[0]).filter(t => t && plan.some(p => p.rel.startsWith(t + '/'))))];
+  const out = new Set();
+  for (const t of tops) { try { if (await fs.exists(`${trim(base)}/${t}`)) out.add(t); } catch { /* unreadable: treated as there */ out.add(t); } }
+  return out;
 }
 
 // Claude Code downloads the skills of the person's claude.ai account into .claude/skills/synced and never

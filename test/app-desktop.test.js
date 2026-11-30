@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle, findSkills } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle, findSkills, existingTops } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -269,4 +269,27 @@ test('findSkills: an unreadable or oversized SKILL.md is left out, and nothing t
   }, failRead: p => (p.includes('/locked/') ? 'EACCES' : null) });
   const { groups } = await findSkills(d.fs, { home: H });
   assert.deepEqual(groups[0].skills.map(s => s.name), ['ok']);
+});
+
+// ---------- opening several skills of one place ----------
+test('readFolder with only: reads just the chosen skill folders, relative to their place', async () => {
+  const d = fakeDesktop({ files: { '~/s/a/SKILL.md': SKILL, '~/s/b/SKILL.md': SKILL, '~/s/c/SKILL.md': SKILL, '~/s/b/references/r.md': 'R' } });
+  const r = await readFolder(d.fs, '~/s', { only: ['a', 'b'] });
+  assert.deepEqual(r.entries.map(e => e.path), ['a/SKILL.md', 'b/SKILL.md', 'b/references/r.md']);
+  assert.equal(r.base, '~/s');
+  assert.equal(r.single, false);
+});
+
+test('several skills opened together: a write into one not chosen is refused; a new skill folder is not', async () => {
+  const d = fakeDesktop({ files: { '~/s/a/SKILL.md': SKILL, '~/s/b/SKILL.md': SKILL, '~/s/c/SKILL.md': SKILL } });
+  const folder = { root: '~/s', base: '~/s', single: false, only: ['a', 'b'] };
+  const plan = planWrite({ base: '~/s', changes: [
+    { path: 'a/SKILL.md', before: SKILL, after: SKILL + 'x\n' },
+    { path: 'c/references/n.md', before: null, after: 'N' },
+    { path: 'fresh/SKILL.md', before: null, after: SKILL },
+  ] });
+  const existing = await existingTops(d.fs, '~/s', plan);
+  assert.deepEqual([...existing].sort(), ['a', 'c']);
+  assert.deepEqual(outsideOf(folder, plan, existing), ['c/references/n.md']);
+  assert.deepEqual(outsideOf({ ...folder, only: undefined }, plan, existing), [], 'a folder opened whole may write anywhere in it');
 });
