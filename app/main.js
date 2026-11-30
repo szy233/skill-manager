@@ -32,7 +32,7 @@ import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 import { relationsView, renderRelations } from './relations.js';
-import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, runBundle } from './desktop.js';
+import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf, syncedOf, isSynced, pluginOf, isPlugin, existingTops, findSkills, bundleSpec, runBundle } from './desktop.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
@@ -40,7 +40,7 @@ const state = createState({
   signals: null, shapeOpen: false, trashOpen: false, panel: null,                          // panel: the open handoff panel { threadId, saved, filename, mode, problem }                                                       // what code found; whether the strip of findings is open
   notices: [], skillId: null, focusId: null, openId: null, view: 'structure', relLine: null,   // what is on screen; view: 'structure' | 'relations'
   threadId: null, running: null, canCall: false,                                         // the open thread; { threadId } while Claude works
-  app: false, install: 'unavailable', folder: null, exporter: null,                                     // P7: in the desktop app; whether it can be installed; the folder { root, base } this workspace is a copy of
+  app: false, install: 'unavailable', folder: null, exporter: null, recent: [],                                     // P7: in the desktop app; whether it can be installed; the folder { root, base } this workspace is a copy of
 });
 
 // ---------- actions ----------
@@ -689,7 +689,7 @@ function dropNotice(match) {
 // ---------- keeping the session between visits ----------
 let saver = null, storeNoticeDismissed = false, exampleText = '', dbUnreachable = false;
 let changedWhileLoading = false, openedWhileLoading = false;
-const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates, folder: s.folder, exporter: s.exporter }; };
+const session = () => { const s = state.get(); return { ws: s.ws, source: s.source, suggestions: s.suggestions, guideDone: s.guideDone, threads: s.threads, candidates: s.candidates, folder: s.folder, exporter: s.exporter, recent: s.recent }; };
 /** Call after any change to the session. Before the saved copy has been read, the change is remembered and saved after. */
 function persist() { if (saver) saver.request(); else changedWhileLoading = true; }
 
@@ -785,6 +785,7 @@ function openSwitcher(problem = '') {
   const app = state.get().app;
   const pathBox = h('input', { type: 'text', id: 'folder-path', placeholder: '~/.claude/skills', autocomplete: 'off', 'aria-label': T.desktop.pathLabel });
   openDialog({ title: T.switcher.title, content: [
+    app ? foundSkills() : null,
     app ? h('div', { class: 'switch-folder' },
       h('p', {}, T.desktop.folderHow),
       h('div', { class: 'dialog-actions dialog-actions-start' },
@@ -812,6 +813,52 @@ function openSwitcher(problem = '') {
 
 // ---------- the desktop app: a folder on the computer is the original ----------
 let desktop = null, platform = '';
+
+/** The skills found on this computer, filled in when the search ends: click one to open it alone, tick several of one place to open them together. */
+function foundSkills() {
+  const box = h('section', { class: 'found', id: 'found-skills', 'aria-live': 'polite' },
+    h('h3', {}, T.found.title), h('p', { class: 'dialog-note' }, T.found.searching));
+  (async () => {
+    let found;
+    try { found = await findSkills(desktop.fs, { home: await desktop.os.homedir(), recent: state.get().recent }); }
+    catch { found = { groups: [], skipped: [] }; }
+    if (!box.isConnected) return;
+    const groups = found.groups.map(g => {
+      const together = h('button', { type: 'button', class: 'solid found-together', hidden: true }, '');
+      const boxes = g.skills.map(s => h('input', { type: 'checkbox', class: 'found-pick', value: s.folder, 'aria-label': T.found.pick(s.name) }));
+      const section = h('div', { class: 'found-group', dataset: { dir: g.dir, kind: g.kind } },
+        h('h4', {}, T.found.group(g), g.readOnly ? h('span', { class: 'found-ro' }, T.found.readOnly) : null),
+        h('p', { class: 'found-where' }, g.dir),
+        h('ul', {}, g.skills.map((s, i) => h('li', { class: 'found-skill' },
+          boxes[i],
+          h('button', { type: 'button', class: 'link found-open', title: s.dir, onclick: () => openFolder(s.dir) }, s.name),
+          h('span', { class: 'found-words' }, T.found.words(s.words)),
+          s.description ? h('span', { class: 'found-desc' }, s.description) : null))),
+        h('div', { class: 'dialog-actions dialog-actions-start' }, together));
+      const sync = () => {
+        const chosen = boxes.filter(b => b.checked).map(b => b.value);
+        together.hidden = chosen.length < 2;
+        together.textContent = T.found.together(chosen.length);
+        together.onclick = () => openFolder(g.dir, { only: chosen });
+      };
+      for (const b of boxes) b.addEventListener('change', () => {
+        // several open together only from one place: a tick here clears the other places
+        if (b.checked) for (const other of box.querySelectorAll('.found-group')) if (other !== section) for (const x of other.querySelectorAll('.found-pick:checked')) { x.checked = false; x.dispatchEvent(new Event('change')); }
+        sync();
+      });
+      return section;
+    });
+    fill(box, h('h3', {}, T.found.title),
+      groups.length ? groups : h('p', { class: 'dialog-note' }, T.found.none),
+      found.skipped.length ? h('p', { class: 'dialog-note' }, T.found.skipped(found.skipped.join('、'))) : null);
+  })();
+  return box;
+}
+/** Remember a folder opened in the app, newest first, at most ten. */
+function remember(root) {
+  const r = root.replace(/\\/g, '/').replace(/\/+$/, '');
+  state.set({ recent: [r, ...state.get().recent.filter(x => x !== r)].slice(0, 10) });
+}
 /** Drop the link to the folder: the workspace lands as it does in a browser, and the change is downloaded. */
 function unlinkFolder() {
   state.set({ folder: null });
@@ -826,28 +873,29 @@ const noAccess = () => setNotice({ id: 'desktop', tone: 'warn', text: T.desktop.
 const refused = e => /^(EPERM|ENOSYS|ENOTSUP)/.test(String(e && e.message));
 
 /** Open a folder on the computer as the workspace; it stays linked, and landings are written back to it. */
-async function openFolder(root) {
+async function openFolder(root, { only = null } = {}) {
   if (!desktop || !desktop.fs) return;
   const shown = () => document.querySelector('#dialog-root .dialog-error');
   const refuse = message => { if (shown()) shown().textContent = message; else openSwitcher(message); };
   let got;
   setNotice({ id: 'reading', text: T.switcher.reading });
-  try { got = await readFolder(desktop.fs, root); }
+  try { got = await readFolder(desktop.fs, root, only ? { only } : {}); }
   catch (e) { dropNotice('reading'); if (refused(e)) { noAccess(); if (shown()) shown().textContent = T.desktop.noAccess; return; } return refuse(T.desktop.unreadable(String(e && e.message))); }
   dropNotice('reading');
   const read = readEntries(got.entries);
   if (!read.ok) return refuse(read.message);
   if (read.kind !== 'files') return refuse(T.intake.empty);
+  remember(root);
   // A folder run by its own flow (a skill-bubble.config.json with landing: export, here or up to two
   // folders above) is opened as that config says and never linked: the page does not write it.
   const found = await governedConfig(root);
   const governed = found && found.config;
   const spec = found && bundleSpec(governed);
   if (spec) return offerBundle({ dir: found.dir, command: spec.command, file: spec.file }, () => openGoverned(read, got, governed));
-  return openGoverned(read, got, governed, root);
+  return openGoverned(read, got, governed, root, only);
 }
 /** Open what was read from a folder: linked for writing, unless its own flow governs it. */
-function openGoverned(read, got, governed, root) {
+function openGoverned(read, got, governed, root, only = null) {
   const refuse = message => { const shown = document.querySelector('#dialog-root .dialog-error'); if (shown) shown.textContent = message; else openSwitcher(message); };
   let ws;
   try { ws = openWorkspace({ files: read.files, ...(governed ? { config: governed } : {}) }); }
@@ -855,9 +903,10 @@ function openGoverned(read, got, governed, root) {
   if (!ws) return refuse(T.intake.broken(''));
   if (!ws.tree.children.length) return refuse(T.intake.empty);
   const fromClaudeAi = ws.tree.children.filter(n => isSynced(got.base, n.file)).map(n => n.name);
-  const notes = [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : []), ...(fromClaudeAi.length ? [T.desktop.syncedOpen(fromClaudeAi.join('、'))] : [])];
+  const fromPlugin = ws.tree.children.filter(n => isPlugin(got.base, n.file)).map(n => n.name);
+  const notes = [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : []), ...(fromClaudeAi.length ? [T.desktop.syncedOpen(fromClaudeAi.join('、'))] : []), ...(fromPlugin.length ? [T.desktop.pluginOpen(fromPlugin.join('、'))] : [])];
   if (governed) { replaceCarefully(ws, 'own', notes, null); setNotice({ id: 'desktop', text: T.desktop.governed, dismiss: () => dropNotice('desktop') }); return; }
-  replaceCarefully(ws, 'own', notes, { root: root.replace(/\\/g, '/').replace(/\/+$/, ''), base: got.base, single: got.single });
+  replaceCarefully(ws, 'own', notes, { root: root.replace(/\\/g, '/').replace(/\/+$/, ''), base: got.base, single: got.single, ...(only ? { only } : {}) });
 }
 /** The config of a folder that its own flow governs, and the folder that holds it: { config, dir }, or null. */
 async function governedConfig(root) {
@@ -918,9 +967,17 @@ async function writeFolder(folder, before, after) {
     setNotice({ id: 'land', tone: 'warn', text: T.desktop.syncedLand(synced.join('、')), actions: [{ label: T.desktop.unlink, run: unlinkFolder }], dismiss: () => dropNotice('land') });
     return false;
   }
-  const outside = outsideOf(folder, plan);
+  const plugin = pluginOf(plan);
+  if (plugin.length) {
+    setNotice({ id: 'land', tone: 'warn', text: T.desktop.pluginLand(plugin.join('、')), actions: [{ label: T.desktop.unlink, run: unlinkFolder }], dismiss: () => dropNotice('land') });
+    return false;
+  }
+  let existing = new Set();
+  try { if (folder.only) existing = await existingTops(desktop.fs, folder.base, plan); }
+  catch (e) { if (refused(e)) { noAccess(); return false; } }
+  const outside = outsideOf(folder, plan, existing);
   if (outside.length) {
-    setNotice({ id: 'land', tone: 'warn', text: T.desktop.outside(outside.join('、'), folder.base), dismiss: () => dropNotice('land') });
+    setNotice({ id: 'land', tone: 'warn', text: folder.only ? T.desktop.notChosen(outside.join('、')) : T.desktop.outside(outside.join('、'), folder.base), dismiss: () => dropNotice('land') });
     return false;
   }
   let home, root, stamp;
@@ -1044,7 +1101,7 @@ if (found.error) {
     suggestions: [...waited.suggestions, ...found.session.suggestions],
     threads: [...waited.threads, ...(found.session.threads || [])],
     candidates: found.session.candidates || [], signals: null,
-    running: null, folder: found.session.folder || null, exporter: found.session.exporter || null,
+    running: null, folder: found.session.folder || null, exporter: found.session.exporter || null, recent: found.session.recent || [],
     guideDone: found.session.guideDone || waited.guideDone,
   });
 }

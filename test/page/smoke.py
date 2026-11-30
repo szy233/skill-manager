@@ -1825,6 +1825,63 @@ def test_desktop_synced(browser):
     context.close()
 
 
+def test_desktop_found(browser):
+    # the app finds the skills on this computer: click one to open it alone, tick several of one place to open them together
+    context, page = scripted(browser, "MERGE_5_6", flag="desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.evaluate("""() => {
+      const sk = (n, d) => `---\\nname: ${n}\\ndescription: ${d}\\n---\\n# ${n}\\n\\n1. A rule that is long enough to count here.\\n`;
+      for (const [k, v] of [...window.__disk]) if (k.startsWith('~/skills/reading-notes/')) window.__disk.set(k.replace('~/skills/', '/Users/me/.claude/skills/'), v);
+      window.__disk.set('/Users/me/.claude/skills/odd/SKILL.md', sk('<img src=x onerror=window.__pwned=1>', 'Odd one. Second.'));
+      window.__disk.set('/Users/me/.claude/plugins/cache/m/tools/1.0.0/skills/delta/SKILL.md', sk('delta', 'A plugin skill.'));
+    }""")
+    # open ~/skills once, so it is remembered
+    page.locator("#switch-skill").click()
+    page.fill("#folder-path", "~/skills")
+    page.locator("#open-path").click()
+    page.wait_for_selector("#bar .bar-folder")
+    page.locator("#switch-skill").click()
+    page.wait_for_selector("#found-skills .found-group")
+    kinds = page.eval_on_selector_all("#found-skills .found-group", "els => els.map(e => e.dataset.kind)")
+    check("the list has my skills, the plugin's and the folder opened before", kinds == ["mine", "plugin", "recent"], kinds)
+    plugin = page.locator('#found-skills .found-group[data-kind="plugin"]')
+    check("a plugin's skills are marked read-only, with the plugin's name", "只读" in plugin.inner_text() and "tools" in plugin.inner_text(), plugin.inner_text())
+    mine = page.locator('#found-skills .found-group[data-kind="mine"]')
+    check("names and descriptions from disk are text, never markup", page.evaluate("window.__pwned") is None and "<img" in mine.inner_text() and mine.locator("img").count() == 0)
+    check("each skill shows its first sentence and its size", "Odd one." in mine.inner_text() and "Second." not in mine.inner_text() and "词" in mine.inner_text())
+    together = mine.locator(".found-together")
+    check("one tick does not offer to open together", (mine.locator(".found-pick").first.check() or True) and together.is_hidden())
+    mine.locator(".found-pick").nth(1).check()
+    check("two ticks offer to open them together", together.is_visible() and "2" in together.inner_text(), together.inner_text())
+    plugin.locator(".found-pick").first.check()
+    check("a tick in another place clears this place", mine.locator(".found-pick:checked").count() == 0 and together.is_hidden())
+    plugin.locator(".found-pick").first.uncheck()
+    mine.locator(".found-pick").nth(0).check()
+    mine.locator(".found-pick").nth(1).check()
+    together.click()
+    page.locator("#confirm-replace").click()        # the workspace open now is the person's own: asked first
+    page.wait_for_selector("#view-switch:not([hidden])")
+    page.locator("#view-relations").click()
+    page.wait_for_selector("#relations:not([hidden]) .relations-map")
+    names = sorted(page.locator(".rel-name").all_text_contents())
+    check("both open as one workspace, and skill 之间 is there", len(names) == 2 and "reading-notes" in names, names)
+    check("the link names their place", "/Users/me/.claude/skills" in page.locator("#bar .bar-folder").inner_text(), page.locator("#bar .bar-folder").inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.locator("#switch-skill").click()
+    page.wait_for_selector("#found-skills .found-group")
+    page.locator('#found-skills .found-group[data-kind="plugin"] .found-open').first.click()
+    page.locator("#confirm-replace").click()
+    page.wait_for_selector('#notices :text("插件")')
+    check("a plugin skill opens alone, saying it is not written back", "delta" in page.locator("#notices").inner_text() and ".claude/plugins" in page.locator("#notices").inner_text())
+    page.reload()
+    page.wait_for_function("window.__dockIcon")
+    page.locator("#switch-skill").click()
+    page.wait_for_selector("#found-skills .found-group")
+    where = page.eval_on_selector_all('#found-skills .found-group[data-kind="recent"] .found-where', "els => els.map(e => e.textContent)")
+    check("the folders opened before are remembered across a reload", any("~/skills" in w for w in where), where)
+    context.close()
+
+
 def test_forget_suggestion(browser):
     context, page = analysed(browser, "MERGE_5_6", "MERGE_5_6")
     page.locator("#thread-back").click()
@@ -1892,7 +1949,7 @@ def test_desktop_bundle(browser):
 
 
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced, test_forget_suggestion, test_desktop_bundle]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced, test_forget_suggestion, test_desktop_bundle, test_desktop_found]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

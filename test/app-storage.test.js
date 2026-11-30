@@ -174,3 +174,14 @@ test('P7: the folder a workspace is the copy of is kept with it; anything else i
   assert.equal(back({ root: 'x'.repeat(1001), base: '~' }), null);
   assert.equal(back({ root: '~/a\nb', base: '~' }), null);
 });
+
+test('the skills chosen from one place, and the folders opened before, are kept; odd values are dropped', () => {
+  const ws = landedDemo();
+  const back = extra => fromDocs(new Map([...toDocs({ ws, source: 'own', suggestions: [], guideDone: true, threads: [], ...extra })].map(([id, d]) => [id, JSON.parse(JSON.stringify(d))])), { today: '2026-01-05' });
+  assert.deepEqual(back({ folder: { root: '~/s', base: '~/s', only: ['a', 'b'] } }).folder, { root: '~/s', base: '~/s', single: false, only: ['a', 'b'] });
+  assert.deepEqual(back({ folder: { root: '~/s', base: '~/s', only: ['a', 7, '../x', ''] } }).folder, { root: '~/s', base: '~/s', single: false, only: ['a'] });
+  assert.deepEqual(back({ folder: { root: '~/s', base: '~/s' } }).folder, { root: '~/s', base: '~/s', single: false });
+  const many = Array.from({ length: 14 }, (_, i) => `/Users/me/r${i}`);
+  assert.deepEqual(back({ recent: ['/Users/me/a', 5, '', 'x\u0000y', '/Users/me/a', ...many] }).recent, ['/Users/me/a', ...many.slice(0, 9)]);
+  assert.deepEqual(back({}).recent, []);
+});
