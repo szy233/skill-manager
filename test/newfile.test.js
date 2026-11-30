@@ -136,3 +136,37 @@ test('Claude may promote a duplicate into the base skill, as long as the workspa
   const v4 = validate(ws, aiOf([grow.ops[1]]), { decisions: { op1: 'accept' } });
   assert.ok(v4.reasons.some(r => r.startsWith('ai_net_increase:') && r !== 'ai_net_increase:workspace'), v4.reasons.join());
 });
+
+// ---- review fixes ----
+test('review I6: a reference file needs its new SKILL.md to land with it', () => {
+  const ws = open();
+  const ref = addFile('gamma/references/units.md', '# Units\n\n- Grams, never cups, in every recipe here.\n');
+  const voidSkill = csOf([addFile('gamma/SKILL.md', '# no front matter\n\n1. A rule.\n'), ref]);
+  const v1 = validate(ws, voidSkill, { decisions: accept(voidSkill) });
+  assert.deepEqual(v1.ops[1].issues.map(x => x.code), ['no_skill']);
+  assert.equal(v1.canLand, false);
+  const rejected = csOf([addFile('gamma/SKILL.md', NEW_SKILL), ref]);
+  const v2 = validate(ws, rejected, { decisions: { op1: 'reject', op2: 'accept' } });
+  assert.ok(v2.reasons.includes('no_skill:op2'), v2.reasons.join());
+  assert.equal(v2.canLand, false);
+});
+
+test('review M1: a new file cannot swallow skills, sit under a file, hide in a junk or dot folder, or differ from one by case only', () => {
+  const ws = openWorkspace({ files: new Map([['pack/alpha/SKILL.md', ALPHA], ['pack/basics/SKILL.md', BASICS]]), today: '2026-01-01' });
+  for (const [path, code] of [['pack/SKILL.md', 'bad_path'], ['pack/alpha/SKILL.md/x.md', 'bad_path'], ['node_modules/SKILL.md', 'bad_path'], ['.hidden/SKILL.md', 'bad_path'], ['pack/Alpha/SKILL.md', 'exists'], ['pack/alpha/Notes.md', null], ['pack/ALPHA/notes.md', 'no_skill']]) {
+    const name = path.split('/').at(-2);
+    const text = path.endsWith('SKILL.md') ? skillFile(name, '1. A rule that is long enough.\n') : '# N\n\n- One note.\n';
+    const v = validate(ws, csOf([addFile(path, text)]));
+    assert.deepEqual(v.ops[0].issues.map(x => x.code).filter(c => c !== 'duplicates'), code ? [code] : [], path);
+  }
+});
+
+test('review I7: an AI promote may grow the base only by the words it moves there', () => {
+  const ws = open([['beta/SKILL.md', `---\nname: beta\ndescription: Notes on books.\n---\n# Beta\n\n## Steps\n\n1. ${BASIC_RULE}\n2. Note the edition you read.\n`]]);
+  const move = { op: 'move', target: 'alpha.skill/steps#2', parent: 'basics.skill/rules#2', why: 'shared', evidence: ev('similar', 'alpha.skill/steps#2') };
+  const longer = { op: 'rewrite', target: 'basics.skill/rules#2', new_text: '2. Quote at most two lines, and say where they came from, with the page, the minute or the slide, always.', why: 'x', evidence: ev('similar', 'basics.skill/rules#2') };
+  const shrink = { op: 'retire', target: 'beta.skill/steps#1', why: 'copy', evidence: ev('similar', 'beta.skill/steps#1', 'basics.skill/rules#1') };
+  const cs = aiOf([move, longer, shrink]);
+  const v = validate(ws, cs, { decisions: accept(cs) });
+  assert.ok(v.reasons.includes('ai_net_increase:basics'), v.reasons.join());
+});

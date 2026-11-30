@@ -9,7 +9,8 @@
 import { isJunk, isJunkFolder } from './intake.js';
 import { sha1Hex } from '../core/sha1.js';
 
-const trim = p => String(p).replace(/\/+$/, '') || '/';
+// Windows paths come back with backslashes; the platform takes forward ones everywhere, so every path is kept that way.
+const trim = p => String(p).replace(/\\/g, '/').replace(/\/+$/, '') || '/';
 const join = (a, b) => (b ? `${trim(a)}/${b}` : trim(a));
 const dirname = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const basename = p => trim(p).split('/').pop();
@@ -21,7 +22,7 @@ function commonDir(paths) {
 }
 
 /**
- * Read a folder: { entries: [{ path, bytes }], skipped: [path], base }. Workspace path = entry path, and
+ * Read a folder: { entries: [{ path, bytes }], skipped: [path], base, single }. Workspace path = entry path, and
  * the file on disk is `${base}/${path}`. A folder with a SKILL.md at its top is one skill: its own name
  * leads every path, as a drop gives. Junk (.git, .DS_Store …) is never read; symlinks are not followed.
  */
@@ -41,19 +42,25 @@ export async function readFolder(fs, root, { maxFiles = 2000, maxBytes = 20e6 } 
       if (e.isDirectory) { if (!isJunkFolder(e.name)) await walk(`${dir}/${e.name}`, path); continue; }
       if (isJunk(path)) continue;
       if (entries.length >= maxFiles) { skipped.push(join(lead, path)); continue; }
-      const data = await fs.readFile(`${dir}/${e.name}`);
+      // the size first, so a big file is never read; a file that cannot be read is skipped, not fatal
+      let data;
+      try {
+        const info = await fs.stat(`${dir}/${e.name}`);
+        if (bytes + info.size > maxBytes) { skipped.push(join(lead, path)); continue; }
+        data = await fs.readFile(`${dir}/${e.name}`);
+      } catch { skipped.push(join(lead, path)); continue; }
       if (bytes + data.length > maxBytes) { skipped.push(join(lead, path)); continue; }
       bytes += data.length;
       entries.push({ path: lead ? `${lead}/${path}` : path, bytes: data });
     }
   }
   await walk(root, '');
-  if (single) return { entries, skipped, base: dirname(root) || '/' };
+  if (single) return { entries, skipped, base: dirname(root) || '/', single: true };
   // A folder of skills: the folder that holds all their folders is the base.
   const parents = entries.filter(e => basename(e.path) === 'SKILL.md').map(e => dirname(dirname(e.path)));
   const common = parents.length && parents.every(Boolean) ? commonDir(parents) : '';
-  if (!common) return { entries, skipped, base: root };
-  return { entries: entries.filter(e => e.path.startsWith(common + '/')).map(e => ({ ...e, path: e.path.slice(common.length + 1) })), skipped, base: `${root}/${common}` };
+  if (!common) return { entries, skipped, base: root, single: false };
+  return { entries: entries.filter(e => e.path.startsWith(common + '/')).map(e => ({ ...e, path: e.path.slice(common.length + 1) })), skipped, base: `${root}/${common}`, single: false };
 }
 
 /** What a write-back does to each file: [{ abs, rel, kind: 'create' | 'replace' | 'remove', before, after }]. Pure. */
@@ -64,6 +71,19 @@ export function planWrite({ base, changes }) {
   }));
 }
 
+/**
+ * The files of a plan that would land outside the folder the person opened: when that folder is one
+ * skill, a new skill beside it is not in it. [rel]
+ */
+export function outsideOf(folder, plan) {
+  if (!folder || !folder.single) return [];
+  const own = basename(folder.root) + '/';
+  return plan.filter(p => !p.rel.startsWith(own)).map(p => p.rel);
+}
+
+// A byte-order mark is not a change.
+const bare = t => String(t).replace(/^\uFEFF/, '');
+
 /** The files on disk that are not what the page read: [{ abs, why: 'changed' | 'missing' | 'exists' }]. */
 export async function checkDisk(fs, plan) {
   const out = [];
@@ -71,7 +91,7 @@ export async function checkDisk(fs, plan) {
     const there = await fs.exists(p.abs);
     if (p.kind === 'create') { if (there) out.push({ abs: p.abs, why: 'exists' }); continue; }
     if (!there) { out.push({ abs: p.abs, why: 'missing' }); continue; }
-    if ((await fs.readFile(p.abs, 'utf8')) !== p.before) out.push({ abs: p.abs, why: 'changed' });
+    if (bare(await fs.readFile(p.abs, 'utf8')) !== bare(p.before)) out.push({ abs: p.abs, why: 'changed' });
   }
   return out;
 }
@@ -83,8 +103,9 @@ export const stampOf = iso => String(iso).slice(0, 19).replace(/:/g, '-');
 
 /**
  * Write a plan back: check the disk, copy what will be replaced or removed into `${backupRoot}/${stamp}/`,
- * write, then move removed files to the Trash. A changed disk rejects with ECHANGED and writes nothing;
- * a failing write puts back what was already written and rejects with EWRITE.
+ * move removed files to the Trash, then write. A changed disk rejects with ECHANGED and writes nothing.
+ * A Trash that refuses rejects with ETRASH, a failing write with EWRITE; either way what was already
+ * done is put back first (files from their backups, created ones to the Trash), so the folder is as it was.
  * Returns { written, backups, trashed }.
  */
 export async function writeBack(desktop, plan, { backupRoot, stamp }) {
@@ -99,6 +120,21 @@ export async function writeBack(desktop, plan, { backupRoot, stamp }) {
     backups.push(to);
   }
   const written = [], trashed = [];
+  const putBack = async () => {
+    for (const abs of [...written].reverse()) {
+      const p = plan.find(x => x.abs === abs);
+      try { if (p.kind === 'replace') await fs.writeFile(abs, p.before, 'utf8'); else await shell.trashItem(abs); } catch { /* the backups stay */ }
+    }
+    for (const abs of trashed) {
+      const p = plan.find(x => x.abs === abs);
+      try { await fs.mkdir(dirname(abs), { recursive: true }); await fs.writeFile(abs, p.before, 'utf8'); } catch { /* the backups stay */ }
+    }
+  };
+  // The Trash first: it can refuse (no Trash on some volumes), and then nothing is written yet.
+  for (const p of plan.filter(x => x.kind === 'remove')) {
+    try { await shell.trashItem(p.abs); trashed.push(p.abs); }
+    catch (e) { await putBack(); throw new Error(`ETRASH: ${e && e.message} — the Trash did not take ${p.abs}; nothing was changed`); }
+  }
   try {
     for (const p of plan.filter(x => x.kind !== 'remove')) {
       await fs.mkdir(dirname(p.abs), { recursive: true });
@@ -106,14 +142,9 @@ export async function writeBack(desktop, plan, { backupRoot, stamp }) {
       written.push(p.abs);
     }
   } catch (e) {
-    // put back what was written: the replaced files from their backups, the created ones to the Trash
-    for (const abs of written) {
-      const p = plan.find(x => x.abs === abs);
-      try { if (p.kind === 'replace') await fs.writeFile(abs, p.before, 'utf8'); else await shell.trashItem(abs); } catch { /* reported below */ }
-    }
+    await putBack();
     throw new Error(`EWRITE: ${e && e.message} — what was written was put back; the backups are in ${backupRoot}/${stamp}`);
   }
-  for (const p of plan.filter(x => x.kind === 'remove')) { await shell.trashItem(p.abs); trashed.push(p.abs); }
   return { written, backups, trashed };
 }
 
@@ -128,7 +159,7 @@ export async function pickFolder(desktop) {
     if (!command) return null;
     const r = await desktop.childProcess.exec(command, { timeout: 600000 });
     const path = String(r.stdout || '').trim();
-    return r.code === 0 && path ? path.replace(/[\\/]+$/, '') || path : null;
+    return r.code === 0 && path ? trim(path) : null;
   } catch { return null; }
 }
 

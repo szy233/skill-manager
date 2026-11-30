@@ -91,6 +91,7 @@ export function review(ws, cs, decisions = {}) {
       return T.review.aiGrows(b ? b.label : key);
     }
     if (reason.startsWith('unconfirmed_duplicates:')) return T.review.duplicates;
+    if (reason.startsWith('no_skill:')) return T.review.noSkill;
     return T.review.cannotApply;
   });
   const seen = new Set();

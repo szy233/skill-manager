@@ -18,8 +18,9 @@ function budget(bar, skillNames, onBudget) {
 
 /**
  * Draw the top bar for a workspace.
- * actions: { onSwitch(), onHelp(), onTidy(), onBudget(key), onInstall(), onReloadFolder() }
- * app: { install: 'available' | …, folder: { root, base } | null } — the desktop app's part of the bar
+ * actions: { onSwitch(), onHelp(), onTidy(), onBudget(key), onInstall(), onReloadFolder(), onUnlinkFolder() }
+ * app: { install: 'available' | …, folder: { root, base } | null, app: bool } — the desktop app's part of the bar; a
+ * workspace linked to a folder shows the link anywhere, and outside the app offers to drop it
  */
 export function renderBar(bar, ws, actions, app = {}) {
   const s = summary(ws);
@@ -32,8 +33,9 @@ export function renderBar(bar, ws, actions, app = {}) {
     s.governed ? h('span', { class: 'tag', title: T.governedHint }, T.governed) : null,
     h('div', { class: 'bar-budgets' }, budgetBars(ws).map(b => budget(b, s.skills.map(x => x.name), actions.onBudget))),
     h('button', { type: 'button', class: 'quiet', id: 'tidy', title: T.shape.tidyHint.quiet, onclick: actions.onTidy }, T.shape.tidy),
-    app.folder ? h('span', { class: 'bar-folder', title: T.desktop.folderHint }, app.folder.root,
-      h('button', { type: 'button', class: 'link', id: 'reload-folder', onclick: actions.onReloadFolder }, T.desktop.reload)) : null,
+    app.folder ? h('span', { class: 'bar-folder', title: app.app ? T.desktop.folderHint : T.desktop.unlinkHint }, app.folder.root,
+      app.app ? h('button', { type: 'button', class: 'link', id: 'reload-folder', onclick: actions.onReloadFolder }, T.desktop.reload)
+        : h('button', { type: 'button', class: 'link', id: 'unlink-folder', onclick: actions.onUnlinkFolder }, T.desktop.unlink)) : null,
     h('div', { class: 'bar-actions' },
       app.install === 'available' ? h('button', { type: 'button', class: 'quiet', id: 'install-app', title: T.desktop.installHint, onclick: actions.onInstall }, T.desktop.install) : null,
       h('button', { type: 'button', class: 'quiet', id: 'switch-skill', onclick: actions.onSwitch }, T.switchSkill),

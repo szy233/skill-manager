@@ -1703,8 +1703,92 @@ def test_desktop(browser):
     context.close()
 
 
+def test_desktop_review(browser):
+    # I1: a folder-linked workspace that loses file access can drop the link and land as a download
+    context, page = scripted(browser, "MERGE_5_6", flag="desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/skills/reading-notes'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector("#bar .bar-folder")
+    start_thread(page, text="把第 5 步和第 6 步合成一步")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#zone-changes .accept").first.click()
+    page.evaluate("window.__denyNow = true")
+    page.locator("#land").click()
+    page.wait_for_selector('[data-notice="desktop"]')
+    unlink = page.locator('[data-notice="desktop"] button:has-text("断开文件夹，改为下载")')
+    check("without file access a linked workspace offers to drop the link", unlink.count() == 1)
+    unlink.click()
+    page.wait_for_selector("#bar .bar-folder", state="detached")
+    page.locator("#land").click()
+    page.wait_for_selector("#zone-changes .download-skill")
+    check("and then lands as in a browser, with a download", page.locator("#zone-changes .download-skill").count() >= 1)
+    context.close()
+
+    # I2 and the review's test gaps: a one-skill folder refuses a new skill beside it; a folder of skills takes it, and undo trashes it
+    context, page = scripted(browser, "NEW_SKILL_DUP", "NEW_SKILL_DUP", flag="desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.evaluate("""async () => {
+      const b = JSON.parse(await (await fetch('app/example-family.json')).text());
+      for (const [path, f] of Object.entries(b.files)) if (typeof f.text === 'string') window.__disk.set('~/fam/' + path, f.text);
+    }""")
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/fam/note-basics'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector("#bar .bar-folder")
+    start_thread(page, text="我想要一个写菜谱笔记的 skill")
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-kind="add_file"]')
+    page.locator("#zone-changes .accept").first.click()
+    page.locator("#zone-changes .newfile-unit.repeats .keep-unit").click()
+    page.wait_for_selector("#land:not([disabled])")
+    page.locator("#land").click()
+    page.wait_for_selector('[data-notice="land"]')
+    text = page.locator('[data-notice="land"]').inner_text()
+    check("a new skill beside a one-skill folder is refused, naming the folder to open", "~/fam" in text and "上一层" in text, text)
+    check("and nothing was written", page.evaluate("[...window.__disk.keys()].filter(k => k.includes('recipe-notes')).length") == 0)
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/fam'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector("#confirm-replace")
+    page.locator("#confirm-replace").click()
+    page.wait_for_function("document.querySelector('#bar .bar-folder') && document.querySelector('#bar .bar-folder').textContent.includes('~/fam') && !document.querySelector('#bar .bar-folder').textContent.includes('note-basics')")
+    check("a folder of skills opens all three", page.locator("#view-switch").is_visible())
+    start_thread(page, text="我想要一个写菜谱笔记的 skill")
+    page.locator("#analyse").click()
+    page.wait_for_selector('#zone-changes .op-card[data-kind="add_file"]')
+    page.locator("#zone-changes .accept").first.click()
+    page.locator("#zone-changes .newfile-unit.repeats .keep-unit").click()
+    page.wait_for_selector("#land:not([disabled])")
+    page.locator("#land").click()
+    page.wait_for_selector('[data-notice="written"]')
+    check("in a folder of skills the new skill is written beside the others", page.evaluate("window.__disk.has('~/fam/recipe-notes/SKILL.md')"))
+    page.locator("#zone-changes .undo").first.click()
+    page.wait_for_function("!window.__disk.has('~/fam/recipe-notes/SKILL.md')")
+    check("undo moves the new skill to the Trash", page.evaluate("window.__trashed.includes('~/fam/recipe-notes/SKILL.md')"))
+    context.close()
+
+    # M2: a folder governed by its own flow (landing: export) opens without a link and never writes
+    context = new_context(browser)
+    page = open_page(context, "desktop")
+    page.wait_for_function("window.__dockIcon")
+    page.evaluate("""() => {
+      window.__disk.set('~/gov/skill-bubble.config.json', JSON.stringify({ landing: 'export' }));
+      window.__disk.set('~/gov/skills/x/SKILL.md', '---\\nname: x\\ndescription: d\\n---\\n# X\\n\\n1. One rule that is long enough.\\n');
+    }""")
+    page.locator("#switch-skill").click()
+    page.evaluate("window.__folderPick = '~/gov/skills'")
+    page.locator("#open-folder").click()
+    page.wait_for_selector('[data-notice="desktop"]')
+    check("a governed folder says it is only exported from here", "自己的流程" in page.locator('[data-notice="desktop"]').inner_text())
+    check("and is not linked for writing", page.locator("#bar .bar-folder").count() == 0 and "x" in page.locator("#bar").inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

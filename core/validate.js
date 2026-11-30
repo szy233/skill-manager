@@ -8,7 +8,7 @@ import { measureBudgets, walk } from './graph.js';
 import { sha1Hex } from './sha1.js';
 import { countWords } from './words.js';
 import { OPS } from './changeset.js';
-import { pathProblem, skillFileProblem, duplicatesOf, withNewSkills, fileText } from './newfile.js';
+import { pathProblem, skillFileProblem, duplicatesOf, withNewSkills, skillOpFor } from './newfile.js';
 
 const hasText = s => typeof s === 'string' && s.trim() !== '';
 const WHOLE = new Set(['root', 'skill', 'file', 'script']);
@@ -254,8 +254,21 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   for (const b of cs.blocked) { const n = lookup(b.target); if (n) mentioned.add(n.id); }
 
   // budgets: apply the counted ops to a scratch copy and count again
+  // A file in a new skill folder stands or falls with that folder's SKILL.md.
+  cs.ops.forEach((o, i) => {
+    if (o.op !== 'add_file' || ops[i].status === 'void') return;
+    const skill = skillOpFor(ws, cs, o);
+    if (skill && ops[cs.ops.indexOf(skill)].status === 'void') {
+      ops[i].status = 'void';
+      ops[i].issues = [{ code: 'no_skill', detail: `${skill.path} cannot be made, so ${o.path} would be in no skill` }];
+    }
+  });
   const counted = ops.filter(o => o.status === 'ok' && (decisions === null || decisions[o.id] === 'accept')).map(o => o.id);
   const reasons = [];
+  for (const o of cs.ops) {
+    const skill = o.op === 'add_file' && counted.includes(o.id) ? skillOpFor(ws, cs, o) : null;
+    if (skill && !counted.includes(skill.id)) reasons.push(`no_skill:${o.id}`);
+  }
 
   // A new file's units that repeat an existing unit wait for the person: drop them, keep them, or
   // have the reply turn them into references.
@@ -295,8 +308,13 @@ export function validate(ws, cs, { decisions = null, ownerOk = [] } = {}) {
   if (byAi) {
     // A group grows only by text moved into it (a promote), and the workspace as a whole never grows.
     const groupOf = new Map(afterConfig.budgets.map(g => [g.key, new RegExp(g.match)]));
-    const movedInto = key => cs.ops.some(o => o.op === 'move' && counted.includes(o.id) && groupOf.get(key).test((resolveId(ws, o.parent) || {}).file || ''));
-    for (const b of budgets) if (b.delta > 0 && !movedInto(b.key)) reasons.push(`ai_net_increase:${b.key}`);
+    // the words moved into a group from outside it: the most it may grow by
+    const wordsOf = n => (typeof n.text === 'string' ? countWords(n.text) : (n.children || []).reduce((sum, c) => sum + wordsOf(c), 0));
+    const movedInto = key => cs.ops.filter(o => o.op === 'move' && counted.includes(o.id)).reduce((sum, o) => {
+      const from = resolveId(ws, o.target), to = resolveId(ws, o.parent);
+      return from && to && groupOf.get(key).test(to.file || '') && !groupOf.get(key).test(from.file || '') ? sum + wordsOf(from) : sum;
+    }, 0);
+    for (const b of budgets) if (b.delta > 0 && b.delta > movedInto(b.key)) reasons.push(`ai_net_increase:${b.key}`);
     if (budgets.reduce((sum, b) => sum + b.delta, 0) > 0) reasons.push('ai_net_increase:workspace');
     // A file that no group counts may not grow either: the reason names its path.
     const groups = afterConfig.budgets.map(g => new RegExp(g.match));

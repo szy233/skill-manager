@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -94,7 +94,59 @@ test('the folder picker: the system dialog on a Mac, null when cancelled or else
   assert.match(mac.commands[0], /^osascript -e /);
   assert.equal(await pickFolder(fakeDesktop({ platform: 'linux', folderPick: '/x' })), null);
   const win = fakeDesktop({ platform: 'win32', folderPick: 'C:\\Users\\me\\skills' });
-  assert.equal(await pickFolder(win), 'C:\\Users\\me\\skills');
+  assert.equal(await pickFolder(win), 'C:/Users/me/skills', 'kept with forward slashes (review I5)');
   assert.match(win.commands[0], /^powershell /);
   assert.equal(await pickFolder({ os: { platform: async () => 'darwin' }, childProcess: { exec: async () => { throw new Error('ENOSYS: off'); } } }), null);
+});
+
+// ---- review fixes ----
+test('review I2: a one-skill folder says so, and a write outside it is refused before anything is written', async () => {
+  const d = fakeDesktop({ files: { '~/Desktop/my-skill/SKILL.md': SKILL.replace('notes', 'my-skill') } });
+  const r = await readFolder(d.fs, '~/Desktop/my-skill');
+  assert.equal(r.single, true);
+  const plan = planWrite({ base: r.base, changes: [{ path: 'recipes/SKILL.md', before: null, after: '# R\n' }] });
+  assert.deepEqual(outsideOf({ single: true, root: '~/Desktop/my-skill', base: r.base }, plan), ['recipes/SKILL.md']);
+  assert.deepEqual(outsideOf({ single: true, root: '~/Desktop/my-skill', base: r.base }, planWrite({ base: r.base, changes: [{ path: 'my-skill/references/a.md', before: null, after: '# A\n' }] })), []);
+  assert.deepEqual(outsideOf({ single: false, root: '~/s', base: '~/s' }, plan), []);
+  assert.equal((await readFolder(fakeDesktop({ files: { '~/s/a/SKILL.md': SKILL } }).fs, '~/s')).single, false);
+});
+
+test('review I3: when the Trash cannot take a file, nothing stays changed and the reason says so', async () => {
+  const d = fakeDesktop({ files: { '~/s/a/SKILL.md': 'A1', '~/s/g/SKILL.md': 'G' }, failTrash: true });
+  const plan = planWrite({ base: '~/s', changes: [{ path: 'a/SKILL.md', before: 'A1', after: 'A0' }, { path: 'g/SKILL.md', before: 'G', after: null }] });
+  await assert.rejects(writeBack(d, plan, { backupRoot: '/b', stamp: 's' }), /ETRASH/);
+  assert.equal(d.text('~/s/a/SKILL.md'), 'A1', 'the replaced file is as it was');
+  assert.equal(d.text('~/s/g/SKILL.md'), 'G');
+  // a write failing after a file went to the Trash brings that file back from its backup
+  const d2 = fakeDesktop({ files: { '~/s/a/SKILL.md': 'A1', '~/s/g/SKILL.md': 'G' }, failWrite: p => p === '~/s/a/SKILL.md' });
+  await assert.rejects(writeBack(d2, plan, { backupRoot: '/b', stamp: 's' }), /EWRITE/);
+  assert.equal(d2.text('~/s/g/SKILL.md'), 'G');
+  assert.equal(d2.text('~/s/a/SKILL.md'), 'A1');
+});
+
+test('review I4: a file that cannot be read, or is too big, is skipped and named; the rest opens', async () => {
+  const files = { '~/s/notes/SKILL.md': SKILL, '~/s/notes/references/big.md': 'x'.repeat(500), '~/s/notes/references/locked.md': '# L\n', '~/s/notes/references/ok.md': '# OK\n' };
+  const d = fakeDesktop({ files, failRead: p => (p.endsWith('locked.md') ? 'EACCES' : null) });
+  const r = await readFolder(d.fs, '~/s/notes', { maxBytes: 200 });
+  assert.deepEqual(r.entries.map(e => e.path).sort(), ['notes/SKILL.md', 'notes/references/ok.md']);
+  assert.deepEqual(r.skipped.sort(), ['notes/references/big.md', 'notes/references/locked.md']);
+});
+
+test('review I5: Windows paths are read with forward slashes, so the skill keeps its name and its place', async () => {
+  const d = fakeDesktop({ files: { 'C:/Users/me/skills/a/SKILL.md': SKILL.replace('notes', 'a') }, platform: 'win32', folderPick: 'C:\\Users\\me\\skills\\a' });
+  const root = await pickFolder(d);
+  assert.equal(root, 'C:/Users/me/skills/a');
+  const r = await readFolder(d.fs, root);
+  assert.equal(r.base, 'C:/Users/me/skills');
+  assert.deepEqual(r.entries.map(e => e.path), ['a/SKILL.md']);
+  assert.equal(planWrite({ base: r.base, changes: [{ path: 'a/SKILL.md', before: 'x', after: 'y' }] })[0].abs, 'C:/Users/me/skills/a/SKILL.md');
+  assert.match(backupRootFor('C:\\Users\\me', r.base), /^C:\/Users\/me\/\.skill-manager\/backups\/skills-[0-9a-f]{6}$/);
+  assert.equal((await readFolder(d.fs, 'C:\\Users\\me\\skills\\a')).base, 'C:/Users/me/skills');
+});
+
+test('review M8: a file that starts with a byte-order mark is not taken for one changed elsewhere', async () => {
+  const d = fakeDesktop({ files: { '~/s/a/SKILL.md': '\uFEFF' + SKILL } });
+  const read = readEntries((await readFolder(d.fs, '~/s/a')).entries);
+  const plan = planWrite({ base: '~/s', changes: [{ path: 'a/SKILL.md', before: read.files.get('a/SKILL.md'), after: SKILL + 'more\n' }] });
+  assert.deepEqual(await checkDisk(d.fs, plan), []);
 });

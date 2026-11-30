@@ -252,3 +252,12 @@ test('P6: a new file shows unit by unit, with what each repeats and where its pa
   assert.equal(r2.canLand, true, r2.blockers.join('|'));
   assert.equal(r2.ops[0].newFile.units.find(u => u.key === dup[0].key).kept, true);
 });
+
+test('review I6: a file of a new skill accepted without its SKILL.md is named as the reason', () => {
+  const ws0 = family6();
+  const skill = '---\nname: gamma\ndescription: d\n---\n# G\n\n1. Write the yield first, always.\n';
+  const cs = stampChangeSet(ws0, normalize6({ ops: [{ op: 'add_file', path: 'gamma/SKILL.md', new_text: skill, why: 'x' }, { op: 'add_file', path: 'gamma/references/u.md', new_text: '# U\n\n- Grams.\n', why: 'x' }] }, { id: 'cs1', source: 'human', suggestion: 's', created: '2026-01-01T00:00:00Z' }));
+  const r = review({ ...ws0, changeSets: [cs] }, cs, { op1: 'reject', op2: 'accept' });
+  assert.equal(r.canLand, false);
+  assert.ok(r.blockers.some(b => /SKILL\.md 却没有采纳/.test(b)), r.blockers.join('|'));
+});

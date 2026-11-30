@@ -67,7 +67,7 @@ function take(docs, entry, missing) {
 }
 
 /** A folder link as stored: { root, base }, two paths of at most 1,000 characters, or null. */
-const folderOf = f => (f && typeof f === 'object' && [f.root, f.base].every(x => typeof x === 'string' && x.length > 0 && x.length <= 1000 && !/[\u0000-\u001f]/.test(x)) ? { root: f.root, base: f.base } : null);
+const folderOf = f => (f && typeof f === 'object' && [f.root, f.base].every(x => typeof x === 'string' && x.length > 0 && x.length <= 1000 && !/[\u0000-\u001f]/.test(x)) ? { root: f.root, base: f.base, single: f.single === true } : null);
 
 /** Session { ws, source, suggestions, guideDone, threads } → documents. */
 export function toDocs(session, { savedAt } = {}) {

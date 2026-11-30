@@ -10,6 +10,7 @@ import { sha1Hex } from './sha1.js';
 
 export const MAX_SEGMENTS = 8;
 const BAD_CHAR = /[\u0000-\u001f\\:*?"<>|]/;
+const JUNK_FOLDERS = new Set(['node_modules', '__pycache__', '__MACOSX']);
 
 /** A new file's text as it is written: one newline at the end. */
 export const fileText = text => String(text).replace(/\n*$/, '\n');
@@ -30,14 +31,31 @@ export function pathProblem(ws, cs, op) {
   const parts = path.split('/');
   if (parts.length < 2 || parts.length > MAX_SEGMENTS || parts.some(p => !p || p === '.' || p === '..' || BAD_CHAR.test(p))) return 'bad_path';
   if (!path.endsWith('.md')) return 'bad_path';
+  // folders a reader skips (dot folders, node_modules …): what is written there would vanish on the next read
+  if (parts.some(p => p.startsWith('.') || JUNK_FOLDERS.has(p))) return 'bad_path';
+  // under something that is a file
+  for (let i = 1; i < parts.length; i++) if (ws.files.has(parts.slice(0, i).join('/'))) return 'bad_path';
   const earlier = cs.ops.slice(0, cs.ops.indexOf(op)).filter(o => o.op === 'add_file');
   if (ws.files.has(path) || earlier.some(o => o.path === path)) return 'exists';
+  // on a disk that ignores case (macOS, Windows) this is the same file
+  const lower = path.toLowerCase();
+  if ([...ws.files.keys()].some(k => k.toLowerCase() === lower) || earlier.some(o => String(o.path).toLowerCase() === lower)) return 'exists';
   const dirs = skillDirs(ws.files);
   const inSkill = dirs.find(d => path.startsWith(d + '/'));
-  if (isSkillFile(path)) return inSkill ? 'bad_path' : null;          // a SKILL.md inside a skill is not a skill
+  if (isSkillFile(path)) {
+    if (inSkill) return 'bad_path';                                    // a SKILL.md inside a skill is not a skill
+    if (dirs.some(d => d.startsWith(dirOf(path) + '/'))) return 'bad_path';   // nor one that would swallow skills below it
+    return null;
+  }
   if (inSkill) return null;
   const made = cs.ops.filter(o => o.op === 'add_file' && typeof o.path === 'string' && isSkillFile(o.path)).map(o => dirOf(o.path));
   return made.some(d => path.startsWith(d + '/')) ? null : 'no_skill';
+}
+
+/** The add_file op that makes the SKILL.md a new file depends on, or null when it is in a skill that exists (or is itself a SKILL.md). */
+export function skillOpFor(ws, cs, op) {
+  if (typeof op.path !== 'string' || isSkillFile(op.path) || skillDirs(ws.files).some(d => op.path.startsWith(d + '/'))) return null;
+  return cs.ops.find(o => o.op === 'add_file' && typeof o.path === 'string' && isSkillFile(o.path) && op.path.startsWith(dirOf(o.path) + '/')) || null;
 }
 
 /** A new SKILL.md names its own folder and says what the skill is for. */

@@ -98,15 +98,16 @@
     window.__dirs = window.__dirs || new Set();
     window.__trashed = window.__trashed || [];
     window.__installState = 'installed';
-    const denied = flag('desktop-denied');
+    const deniedAtStart = flag('desktop-denied');
+    const denied0 = () => deniedAtStart || window.__denyNow === true;          // window.__denyNow: refuse from now on
     const no = p => Promise.reject(new Error('EPERM: not allowed: ' + p));
     const norm = p => String(p).replace(/\/+$/, '');
     const isDir = p => window.__dirs.has(norm(p)) || [...disk.keys()].some(k => k.startsWith(norm(p) + '/'));
     const fs = {
-      readFile: async (p, enc) => { if (denied) return no(p); if (!disk.has(norm(p))) throw new Error('ENOENT: ' + p); const t = disk.get(norm(p)); return enc === 'utf8' ? t : new TextEncoder().encode(t); },
-      writeFile: async (p, data) => { if (denied) return no(p); disk.set(norm(p), typeof data === 'string' ? data : new TextDecoder().decode(data)); },
+      readFile: async (p, enc) => { if (denied0()) return no(p); if (!disk.has(norm(p))) throw new Error('ENOENT: ' + p); const t = disk.get(norm(p)); return enc === 'utf8' ? t : new TextEncoder().encode(t); },
+      writeFile: async (p, data) => { if (denied0()) return no(p); disk.set(norm(p), typeof data === 'string' ? data : new TextDecoder().decode(data)); },
       readdir: async p => {
-        if (denied) return no(p);
+        if (denied0()) return no(p);
         if (!isDir(p)) throw new Error('ENOENT: ' + p);
         const names = new Map();
         for (const k of [...disk.keys(), ...window.__dirs]) if (k.startsWith(norm(p) + '/')) {
@@ -115,9 +116,9 @@
         }
         return [...names.values()];
       },
-      stat: async p => { if (denied) return no(p); if (!disk.has(norm(p)) && !isDir(p)) throw new Error('ENOENT: ' + p); return { size: (disk.get(norm(p)) || '').length, isFile: disk.has(norm(p)), isDirectory: !disk.has(norm(p)), isSymbolicLink: false }; },
-      exists: async p => { if (denied) return no(p); return disk.has(norm(p)) || isDir(p); },
-      mkdir: async p => { if (denied) return no(p); window.__dirs.add(norm(p)); },
+      stat: async p => { if (denied0()) return no(p); if (!disk.has(norm(p)) && !isDir(p)) throw new Error('ENOENT: ' + p); return { size: (disk.get(norm(p)) || '').length, isFile: disk.has(norm(p)), isDirectory: !disk.has(norm(p)), isSymbolicLink: false }; },
+      exists: async p => { if (denied0()) return no(p); return disk.has(norm(p)) || isDir(p); },
+      mkdir: async p => { if (denied0()) return no(p); window.__dirs.add(norm(p)); },
     };
     return {
       install: { state: async () => 'installed', request: async () => 'installed' },
@@ -125,7 +126,7 @@
       shell: { trashItem: async p => { window.__trashed.push(p); disk.delete(norm(p)); }, showItemInFolder: async p => { window.__shown = p; } },
       os: { platform: async () => 'darwin', homedir: async () => '/Users/me' },
       childProcess: { exec: async cmd => { window.__pickCommand = cmd; return window.__folderPick ? { stdout: window.__folderPick + '\n', code: 0 } : { stdout: '', code: 1 }; } },
-      permissions: { state: async () => (denied ? 'denied' : 'granted'), manage: async () => { window.__managed = true; } },
+      permissions: { state: async () => (denied0() ? 'denied' : 'granted'), manage: async () => { window.__managed = true; } },
       window: { setOptions: async o => { window.__windowOptions = o; return { applied: 'now', reloading: false, options: o }; } },
       app: { dock: { setIcon: async url => { window.__dockIcon = url; return { written: true }; } } },
     };

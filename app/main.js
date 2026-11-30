@@ -32,7 +32,7 @@ import { h, fill } from './dom.js';
 import { card, outline, outlineIndex, search, skillOf } from './viewmodel.js';
 import { T } from './text.js';
 import { relationsView, renderRelations } from './relations.js';
-import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder } from './desktop.js';
+import { readFolder, planWrite, writeBack, backupRootFor, stampOf, pickFolder, outsideOf } from './desktop.js';
 
 const el = id => document.getElementById(id);
 const state = createState({
@@ -59,6 +59,7 @@ const actions = {
   onSwitch: () => openSwitcher(),
   onInstall: () => { if (desktop && desktop.install) desktop.install.request().then(answer => { if (answer === 'installed') state.set({ install: 'installed' }); }).catch(() => {}); },
   onReloadFolder: () => reloadFolder(),
+  onUnlinkFolder: () => unlinkFolder(),
   onTidy: () => openTidy(),
   onBudget: key => openCap(key),
   onHelp: () => openDialog({ title: T.help, content: [...helpContent(), h('div', { class: 'dialog-actions' }, h('button', { type: 'button', class: 'quiet', onclick: closeDialog }, T.switcher.close))] }),
@@ -607,7 +608,7 @@ state.subscribe((next, prev) => {
     }));
   }
   if (next.ws !== prev.ws || next.install !== prev.install || next.folder !== prev.folder || next.app !== prev.app) {
-    renderBar(el('bar'), next.ws, actions, { install: next.install, folder: next.app ? next.folder : null });
+    renderBar(el('bar'), next.ws, actions, { install: next.install, folder: next.folder, app: next.app });
     const skills = next.ws.tree.children;
     skillTabs.hidden = skills.length < 2;
     fill(skillTabs, skills.map(s => h('button', { type: 'button', class: 'tab', dataset: { skill: s.id }, onclick: () => state.set({ skillId: s.id, focusId: s.id }) }, s.name)));
@@ -800,8 +801,17 @@ function openSwitcher(problem = '') {
 
 // ---------- the desktop app: a folder on the computer is the original ----------
 let desktop = null, platform = '';
+/** Drop the link to the folder: the workspace lands as it does in a browser, and the change is downloaded. */
+function unlinkFolder() {
+  state.set({ folder: null });
+  dropNotice(n => n.id === 'desktop' || n.id === 'land');
+  persist();
+}
 const noAccess = () => setNotice({ id: 'desktop', tone: 'warn', text: T.desktop.noAccess,
-  actions: desktop && desktop.permissions ? [{ label: T.desktop.manage, run: () => desktop.permissions.manage().catch(() => {}) }] : [], dismiss: () => dropNotice('desktop') });
+  actions: [
+    ...(state.get().folder ? [{ label: T.desktop.unlink, run: unlinkFolder }] : []),
+    ...(desktop && desktop.permissions ? [{ label: T.desktop.manage, run: () => desktop.permissions.manage().catch(() => {}) }] : []),
+  ], dismiss: () => dropNotice('desktop') });
 const refused = e => /^(EPERM|ENOSYS|ENOTSUP)/.test(String(e && e.message));
 
 /** Open a folder on the computer as the workspace; it stays linked, and landings are written back to it. */
@@ -817,10 +827,31 @@ async function openFolder(root) {
   const read = readEntries(got.entries);
   if (!read.ok) return refuse(read.message);
   if (read.kind !== 'files') return refuse(T.intake.empty);
+  // A folder run by its own flow (a skill-bubble.config.json with landing: export, here or up to two
+  // folders above) is opened as that config says and never linked: the page does not write it.
+  const governed = await governedConfig(root);
   let ws;
-  try { ws = openWorkspace({ files: read.files }); } catch (e) { return refuse(T.intake.broken(e.message)); }
+  try { ws = openWorkspace({ files: read.files, ...(governed ? { config: governed } : {}) }); }
+  catch { try { ws = governed ? openWorkspace({ files: read.files, config: { landing: 'export' } }) : null; } catch { ws = null; } }
+  if (!ws) return refuse(T.intake.broken(''));
   if (!ws.tree.children.length) return refuse(T.intake.empty);
-  replaceCarefully(ws, 'own', [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : [])], { root, base: got.base });
+  const notes = [...read.notes, ...(got.skipped.length ? [T.desktop.skipped(got.skipped.length)] : [])];
+  if (governed) { replaceCarefully(ws, 'own', notes, null); setNotice({ id: 'desktop', text: T.desktop.governed, dismiss: () => dropNotice('desktop') }); return; }
+  replaceCarefully(ws, 'own', notes, { root: root.replace(/\\/g, '/').replace(/\/+$/, ''), base: got.base, single: got.single });
+}
+/** The config of a folder that its own flow governs, or null. */
+async function governedConfig(root) {
+  let dir = root.replace(/\\/g, '/').replace(/\/+$/, '');
+  for (let up = 0; up < 3 && dir; up++) {
+    try {
+      if (await desktop.fs.exists(`${dir}/skill-bubble.config.json`)) {
+        const config = JSON.parse(await desktop.fs.readFile(`${dir}/skill-bubble.config.json`, 'utf8'));
+        return config && config.landing === 'export' ? config : null;
+      }
+    } catch { return null; }
+    dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
+  }
+  return null;
 }
 const reloadFolder = () => { const { folder } = state.get(); dropNotice('land'); if (folder) openFolder(folder.root); };
 
@@ -833,6 +864,12 @@ async function writeFolder(folder, before, after) {
   if (!desktop || !desktop.fs) { noAccess(); return false; }
   const plan = planWrite({ base: folder.base, changes: Object.keys(after).map(path => ({ path, before: before[path] ?? null, after: after[path] ?? null })) });
   if (!plan.length) return true;
+  // A one-skill folder holds that skill only: a new skill beside it would be outside what was opened.
+  const outside = outsideOf(folder, plan);
+  if (outside.length) {
+    setNotice({ id: 'land', tone: 'warn', text: T.desktop.outside(outside.join('、'), folder.base), dismiss: () => dropNotice('land') });
+    return false;
+  }
   let home, root, stamp;
   try {
     home = await desktop.os.homedir();
@@ -850,6 +887,7 @@ async function writeFolder(folder, before, after) {
       const rel = (e.drift || []).map(d => (plan.find(p => p.abs === d.abs) || { rel: d.abs }).rel).join('、');
       setNotice({ id: 'land', tone: 'warn', text: T.desktop.changed(rel), actions: [{ label: T.desktop.reload, run: reloadFolder }], dismiss: () => dropNotice('land') });
     } else if (refused(e)) noAccess();
+    else if (message.startsWith('ETRASH')) setNotice({ id: 'land', tone: 'warn', text: T.desktop.trashFailed(message.replace(/^ETRASH:\s*/, '')), dismiss: () => dropNotice('land') });
     else setNotice({ id: 'land', tone: 'warn', text: T.desktop.writeFailed(message), dismiss: () => dropNotice('land') });
     return false;
   }
