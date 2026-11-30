@@ -1656,6 +1656,15 @@ def test_desktop(browser):
     context, page = scripted(browser, "MERGE_5_6", flag="desktop")
     page.wait_for_function("window.__dockIcon && window.__dockIcon.startsWith('data:image/png')")
     check("the app draws its own icon and sets its window", page.evaluate("window.__windowOptions.titleBarStyle") == "hiddenInset")
+    dark = page.evaluate("""async () => {
+      const img = new Image(); img.src = window.__dockIcon; await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, 256, 256).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 45 && d[i + 1] < 45 && d[i + 2] < 60) n++;
+      return n;
+    }""")
+    check("the icon has no black lines in it", dark == 0, str(dark))
     page.locator("#switch-skill").click()
     page.evaluate("window.__folderPick = '~/skills/reading-notes'")
     page.locator("#open-folder").click()
@@ -1816,8 +1825,34 @@ def test_desktop_synced(browser):
     context.close()
 
 
+def test_forget_suggestion(browser):
+    context, page = analysed(browser, "MERGE_5_6", "MERGE_5_6")
+    page.locator("#thread-back").click()
+    start_thread(page, text="笔记最长改成 150 词")
+    page.locator("#analyse").click()
+    page.wait_for_selector("#zone-changes .op-card")
+    page.locator("#thread-back").click()
+    items = page.locator("#talk .suggestion")
+    check("two suggestions are listed", items.count() == 2)
+    first_text = items.first.locator(".suggestion-text").inner_text()
+    items.first.locator(".suggestion-delete").click()
+    confirm = items.first.locator(".suggestion-confirm")
+    check("deleting asks once, in place, saying what goes and what stays", "已落地" in confirm.inner_text() and "对话" in confirm.inner_text(), confirm.inner_text())
+    confirm.locator(".cancel-delete").click()
+    check("cancel keeps it", page.locator("#talk .suggestion").count() == 2 and page.locator(".suggestion-confirm").count() == 0)
+    page.locator("#talk .suggestion").first.locator(".suggestion-delete").click()
+    page.locator(".suggestion-confirm .confirm-delete").click()
+    page.wait_for_function("document.querySelectorAll('#talk .suggestion').length === 1")
+    check("the record is gone", first_text not in page.locator("#talk").inner_text())
+    page.wait_for_selector('html[data-save="idle"]')
+    page.reload()
+    page.wait_for_selector("#talk .suggestion")
+    check("and stays gone after a reload", page.locator("#talk .suggestion").count() == 1 and first_text not in page.locator("#talk").inner_text())
+    context.close()
+
+
 TESTS = [test_shell, test_map_and_drawer, test_labels_clear_the_drawer, test_hostile_text, test_big_workspace, test_own_skill, test_storage_fallbacks,
-         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced]
+         test_guide_and_suggestions, test_saved_work_is_safe, test_narrow_search, test_fonts_are_local, test_conversation, test_changes, test_impact_on_map, test_review_findings, test_rules_on_cards, test_candidates_and_tidy, test_budget_cap, test_trash, test_restore_and_cap_never_cost_a_call, test_signals_on_a_heavy_skill, test_handoff, test_answer, test_help_covers_tidy, test_relations, test_new_skill, test_desktop, test_desktop_review, test_desktop_synced, test_forget_suggestion]
 
 if __name__ == "__main__":
     subprocess.run(["node", str(ROOT / "test/page/make-fixtures.mjs")], check=True, capture_output=True)

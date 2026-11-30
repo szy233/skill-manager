@@ -9,7 +9,7 @@ import { connect, createSaver, idbBackend } from './persist.js';
 import { createComposer, addSuggestion } from './composer.js';
 import { createTalk } from './talk.js';
 import { runTurn } from './analysis.js';
-import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf, decide, acceptAll } from './threads.js';
+import { newThread, addUserTurn, addAssistantTurn, threadStatus, withoutDraft, draftOf, decide, acceptAll, forgetSuggestion } from './threads.js';
 import { review, impact } from './review.js';
 import { fromSignals, fromNoticed, reconcile, shown, tally } from './candidates.js';
 import { renderCandidates } from './shape.js';
@@ -147,6 +147,15 @@ const composer = createComposer(composerRoot, {
     openThread(suggestions[0].id);
   },
   onOpen: openThread,
+  /** Delete a past suggestion's record: its conversation and unlanded draft go; what it landed stays. */
+  onForget(id) {
+    const s = state.get();
+    if (s.running && s.threads.some(t => t.suggestionId === id && t.id === s.running.threadId)) return;
+    const next = forgetSuggestion(s, id);
+    if (next === s) return;
+    state.set({ ws: next.ws, suggestions: next.suggestions, threads: next.threads, threadId: next.threadId });
+    persist();
+  },
 });
 composer.render([]);
 
@@ -561,7 +570,8 @@ state.subscribe((next, prev) => {
   const talkChanged = ['suggestions', 'threads', 'threadId', 'running', 'canCall', 'ws', 'guideDone', 'source', 'trashOpen', 'panel'].some(k => next[k] !== prev[k]);
   if (talkChanged) {
     const statusOf = suggestion => { const t = next.threads.find(x => x.suggestionId === suggestion.id); return t ? threadStatus(t, next.ws) : 'new'; };
-    composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x), ai: x.kind === 'tidy' || x.kind === 'candidate' })));
+    const busyWith = id => Boolean(next.running && next.threads.some(t => t.suggestionId === id && t.id === next.running.threadId));
+    composer.render(next.suggestions.map(x => ({ ...x, status: statusOf(x), ai: x.kind === 'tidy' || x.kind === 'candidate', busy: busyWith(x.id) })));
     const thread = threadOf(next, next.threadId);
     composerRoot.hidden = Boolean(thread);
     const { cs } = openDraft(next);
@@ -900,14 +910,22 @@ async function writeFolder(folder, before, after) {
   }
 }
 
-/** The app's own icon: the highlighted bubble on the desk, drawn once. */
+/**
+ * The app's own icon: a few bubbles on a deep blue tile, the biggest one in the highlighter yellow the
+ * page marks things with. No outlines: the bubbles touch, and that is the relation.
+ */
 function appIcon() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#eceff3'; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
-  g.strokeStyle = '#1a2130'; g.lineWidth = 6;
-  for (const [x, y, r] of [[70, 72, 26], [192, 84, 20], [82, 190, 18]]) { g.beginPath(); g.moveTo(128, 136); g.lineTo(x, y); g.stroke(); g.fillStyle = '#f7f8fa'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke(); }
-  g.fillStyle = '#ffe04a'; g.beginPath(); g.arc(128, 136, 52, 0, Math.PI * 2); g.fill(); g.stroke();
+  const tile = g.createLinearGradient(0, 0, 256, 256);
+  tile.addColorStop(0, '#2f4a78'); tile.addColorStop(1, '#1f3355');
+  g.fillStyle = tile; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+  const dot = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  dot(84, 86, 34, '#8fb4ec');                     // the bubbles it relies on, in two lighter blues
+  dot(186, 92, 24, '#c9dbf6');
+  dot(78, 186, 22, '#c9dbf6');
+  dot(134, 146, 62, '#ffd84a');                   // the one being looked at
+  dot(116, 128, 16, 'rgba(255, 255, 255, 0.35)');  // a little light on it
   return c.toDataURL('image/png');
 }
 

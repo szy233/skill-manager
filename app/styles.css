@@ -545,3 +545,9 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 .bar-folder .link { flex: none; }
 .switch-folder { border-bottom: 1px solid var(--rule); padding-bottom: var(--s3); margin-bottom: var(--s3); }
 .switch-folder input[type="text"] { flex: 1; min-width: 0; font: 400 13px var(--ui); padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); }
+
+/* Deleting a past suggestion: a quiet link, then one more press in place. */
+.suggestion-foot .suggestion-delete { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+.suggestion-foot .suggestion-delete:disabled { opacity: .4; cursor: default; }
+.suggestion-confirm { border-top: 1px solid var(--rule); margin-top: var(--s2); padding-top: var(--s2); font: 400 12px/1.5 var(--ui); color: var(--ink); }
+.suggestion-confirm p { margin: 0 0 var(--s2); }

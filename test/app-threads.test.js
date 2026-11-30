@@ -132,3 +132,29 @@ test('a thread remembers what kind it is; older threads are suggestions', () => 
   assert.equal(newThread(SUGGESTION, { kind: 'tidy' }).kind, 'tidy');
   assert.equal(newThread(SUGGESTION, { kind: 'nonsense' }).kind, 'suggestion');
 });
+
+test('forgetting a suggestion drops it, its conversation and its draft; landed history stays', async () => {
+  const { forgetSuggestion } = await import('../app/threads.js');
+  const ws0 = demo();
+  const other = { id: 's2xyz', text: '另一条', at: '2026-01-02T00:00:00Z' };
+  let t = addAssistantTurn(newThread(SUGGESTION), { text: '好的', at: 'T1', csId: 'cs-ts1abc-1', ms: 1, mode: 'full' });
+  const draft = stampChangeSet(ws0, { ...csOf([rt('d.skill/steps#3')]), id: 'cs-ts1abc-1' });
+  const ws = { ...withDraft(ws0, t, draft), history: [{ id: 'h1', suggestion: '早先落地的', before: {}, after: {} }] };
+  const session = { ws, suggestions: [SUGGESTION, other], threads: [t, newThread(other)], threadId: t.id };
+  const next = forgetSuggestion(session, 's1abc');
+  assert.deepEqual(next.suggestions, [other]);
+  assert.deepEqual(next.threads.map(x => x.suggestionId), ['s2xyz']);
+  assert.equal(next.ws.changeSets.some(c => c.id === 'cs-ts1abc-1'), false, 'its draft goes');
+  assert.deepEqual(next.ws.history, ws.history, 'what landed, and its undo, stay');
+  assert.equal(next.threadId, null, 'the open conversation closes');
+  assert.equal(forgetSuggestion(session, 'nope'), session, 'an unknown id changes nothing');
+  // the record of a landed suggestion can go: its draft is no longer a draft
+  const landed = { ...session, ws: { ...ws, changeSets: ws.changeSets.map(c => ({ ...c, status: 'applied' })) }, threadId: null };
+  const after = forgetSuggestion(landed, 's1abc');
+  assert.equal(after.ws.changeSets.length, landed.ws.changeSets.length, 'a landed change set is part of the history, not of the record');
+  assert.equal(after.threadId, null);
+  // and it stays gone through storage
+  const back = fromDocs(new Map([...toDocs({ ws: next.ws, source: 'own', suggestions: next.suggestions, guideDone: true, threads: next.threads })].map(([id, d]) => [id, JSON.parse(JSON.stringify(d))])), { today: '2026-01-05' });
+  assert.deepEqual(back.suggestions.map(s => s.id), ['s2xyz']);
+  assert.deepEqual(back.threads.map(x => x.suggestionId), ['s2xyz']);
+});

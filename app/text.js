@@ -70,6 +70,13 @@ export const T = {
     send: '提这条建议',
     hint: 'Ctrl / ⌘ + Enter',
     listTitle: '写过的建议',
+    forget: '删除',
+    forgetLabel: text => `删除这条建议的记录：${text}`,
+    forgetWhat: landed => (landed
+      ? '删除这条记录？它的对话会一起删掉。已落地的改动不受影响，仍在「历史」里，也还能撤销。'
+      : '删除这条记录？它的对话和还没落地的改动会一起删掉，删了找不回来。已落地的改动不受影响。'),
+    forgetConfirm: '删除',
+    forgetCancel: '不删',
     empty: '还没有建议。在上面写一句试试。',
     tooLong: n => `这条建议有 ${n} 个字，最多 2,000 个。缩短后才能记下。`,
   },

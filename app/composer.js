@@ -32,11 +32,13 @@ function when(at) {
  * Build the box once; call render() when the list changes and setText() to fill the box.
  * onSend(text) receives a checked, trimmed suggestion.
  */
-export function createComposer(root, { onSend, onOpen }) {
+export function createComposer(root, { onSend, onOpen, onForget }) {
   const box = h('textarea', { id: 'suggestion-box', rows: '4', placeholder: T.composer.placeholder, 'aria-label': T.composer.label, 'aria-describedby': 'composer-error' });
   const problem = h('p', { class: 'composer-error', id: 'composer-error', role: 'alert' });
   const send = h('button', { type: 'button', class: 'solid', id: 'send-suggestion', disabled: true }, T.composer.send);
   const list = h('div', { class: 'suggestions' });
+  let asking = null;                                   // the suggestion whose delete waits for one more press
+  let shown = [];
 
   function check() {
     const result = checkSuggestion(box.value);
@@ -62,8 +64,14 @@ export function createComposer(root, { onSend, onOpen }) {
 
   return {
     setText(text) { box.value = text; check(); box.focus(); },
-    /** items: the suggestions, newest first, each with `status` (a key of T.talk.state). */
+    /**
+     * items: the suggestions, newest first, each with `status` (a key of T.talk.state) and `busy`
+     * (being analysed now: it cannot be deleted until that is over).
+     */
     render(items) {
+      shown = items;
+      if (asking && !items.some(s => s.id === asking && !s.busy)) asking = null;
+      const again = () => this.render(shown);
       fill(list,
         h('h3', {}, T.composer.listTitle),
         items.length
@@ -73,7 +81,15 @@ export function createComposer(root, { onSend, onOpen }) {
               h('div', { class: 'suggestion-foot' },
                 h('time', { class: 'suggestion-when', datetime: s.at }, when(s.at)),
                 s.ai ? h('span', { class: 'tag suggestion-ai' }, T.shape.aiTag) : null,
-                h('span', { class: `tag suggestion-state state-${s.status}` }, T.talk.state[s.status])))))
+                h('span', { class: `tag suggestion-state state-${s.status}` }, T.talk.state[s.status]),
+                h('button', { type: 'button', class: 'link suggestion-delete', disabled: s.busy, 'aria-label': T.composer.forgetLabel(s.text.slice(0, 40)),
+                  onclick: () => { asking = s.id; again(); } }, T.composer.forget)),
+              // One more press, in place: what goes and what stays is said before anything is deleted.
+              asking === s.id ? h('div', { class: 'suggestion-confirm', role: 'group' },
+                h('p', {}, T.composer.forgetWhat(s.status === 'landed')),
+                h('div', { class: 'dialog-actions dialog-actions-start' },
+                  h('button', { type: 'button', class: 'quiet cancel-delete', onclick: () => { asking = null; again(); } }, T.composer.forgetCancel),
+                  h('button', { type: 'button', class: 'solid confirm-delete', onclick: () => { asking = null; onForget(s.id); } }, T.composer.forgetConfirm))) : null)))
           : h('p', { class: 'suggestions-empty' }, T.composer.empty));
     },
   };

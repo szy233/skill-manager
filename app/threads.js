@@ -85,3 +85,20 @@ export function nextChangeSetId(thread) {
   const n = thread.turns.filter(t => t.csId).length + 1;
   return `cs-${thread.id}-${n}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
 }
+
+/**
+ * The session without one past suggestion: its record, its conversation and its unlanded draft go;
+ * what it landed stays in the history (and can still be undone there). Pure; an unknown id changes nothing.
+ */
+export function forgetSuggestion(session, suggestionId) {
+  if (!session.suggestions.some(s => s.id === suggestionId)) return session;
+  const gone = session.threads.filter(t => t.suggestionId === suggestionId);
+  const ws = gone.reduce((w, t) => withoutDraft(w, t), session.ws);
+  return {
+    ...session,
+    ws,
+    suggestions: session.suggestions.filter(s => s.id !== suggestionId),
+    threads: session.threads.filter(t => t.suggestionId !== suggestionId),
+    threadId: gone.some(t => t.id === session.threadId) ? null : session.threadId,
+  };
+}
