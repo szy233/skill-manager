@@ -1,7 +1,7 @@
 // P7: the desktop layer — a folder on the computer in, a landing written back with backups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle, findSkills, existingTops } from '../app/desktop.js';
+import { readFolder, planWrite, checkDisk, writeBack, backupRootFor, pickFolder, outsideOf, syncedOf, isSynced, bundleSpec, shellCommand, runBundle, findSkills, existingTops, pluginOf, isPlugin } from '../app/desktop.js';
 import { readEntries } from '../app/intake.js';
 import { fakeDesktop } from './helpers/fake-desktop.js';
 
@@ -292,4 +292,12 @@ test('several skills opened together: a write into one not chosen is refused; a 
   assert.deepEqual([...existing].sort(), ['a', 'c']);
   assert.deepEqual(outsideOf(folder, plan, existing), ['c/references/n.md']);
   assert.deepEqual(outsideOf({ ...folder, only: undefined }, plan, existing), [], 'a folder opened whole may write anywhere in it');
+});
+
+test('skills inside plugins are read but never written back: a plugin update would replace them', () => {
+  const plan = planWrite({ base: '/Users/me/.claude/plugins/cache/m/tools/1.0.0/skills', changes: [{ path: 'delta/SKILL.md', before: 'a', after: 'b' }] });
+  assert.deepEqual(pluginOf(plan), ['delta/SKILL.md']);
+  assert.deepEqual(pluginOf(planWrite({ base: '/Users/me/.claude/skills', changes: [{ path: 'a/SKILL.md', before: 'a', after: 'b' }] })), []);
+  assert.equal(isPlugin('/Users/me/.claude/plugins/cache/m/tools/1.0.0/skills', 'delta/SKILL.md'), true);
+  assert.equal(isPlugin('/Users/me/code/plugins', 'x/SKILL.md'), false);
 });

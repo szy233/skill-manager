@@ -543,6 +543,18 @@ button.ref-item:hover, button.ref-item:focus-visible { background: var(--desk); 
 /* The desktop app: the folder this workspace is the copy of, named in the bar. */
 .bar-folder { font: 400 12px var(--ui); color: var(--ink-2); display: inline-flex; gap: var(--s2); align-items: baseline; max-width: 32ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bar-folder .link { flex: none; }
+/* the skills found on this computer */
+.found { border-bottom: 1px solid var(--rule); padding-bottom: var(--s3); margin-bottom: var(--s3); }
+.found h3 { font: 600 14px var(--ui); margin: 0 0 var(--s2); }
+.found-group { margin: 0 0 var(--s3); }
+.found-group h4 { font: 600 13px var(--ui); margin: 0; display: flex; gap: 8px; align-items: baseline; }
+.found-ro { font: 400 12px var(--ui); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px; }
+.found-where { font: 400 12px var(--ui); color: var(--ink-2); margin: 2px 0 6px; overflow-wrap: anywhere; }
+.found-group ul { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.found-skill { display: grid; grid-template-columns: auto auto 1fr; column-gap: 8px; align-items: baseline; padding: 3px 0; }
+.found-words { font: 400 12px var(--ui); color: var(--ink-2); }
+.found-desc { grid-column: 2 / -1; font: 400 12px var(--ui); color: var(--ink-2); }
+.found-open { font: 500 13px var(--ui); text-align: left; }
 .switch-folder { border-bottom: 1px solid var(--rule); padding-bottom: var(--s3); margin-bottom: var(--s3); }
 .switch-folder input[type="text"] { flex: 1; min-width: 0; font: 400 13px var(--ui); padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); }
 

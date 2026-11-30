@@ -109,6 +109,12 @@ const SYNCED = /(^|\/)\.claude\/skills\/synced(\/|$)/;
 export const isSynced = (base, rel) => SYNCED.test(join(base, rel));
 /** The files of a plan that are synced from claude.ai. [rel] */
 export const syncedOf = plan => plan.filter(p => SYNCED.test(p.abs)).map(p => p.rel);
+// Skills inside an installed plugin are replaced when the plugin updates: read, never written back.
+const PLUGINS = /(^|\/)\.claude\/plugins(\/|$)/;
+/** Whether the file at `rel` under `base` lies inside an installed plugin. */
+export const isPlugin = (base, rel) => PLUGINS.test(join(base, rel));
+/** The files of a plan that lie inside an installed plugin. [rel] */
+export const pluginOf = plan => plan.filter(p => PLUGINS.test(p.abs)).map(p => p.rel);
 
 // A byte-order mark is not a change.
 const bare = t => String(t).replace(/^\uFEFF/, '');
@@ -196,7 +202,6 @@ export async function pickFolder(desktop) {
 // ---------- finding the skills on this computer ----------
 // The places Claude Code reads skills from, and the folders this person has opened before. Only
 // SKILL.md files are read, only their start matters, and every place that cannot be read is skipped.
-const PLUGINS = /(^|\/)\.claude\/plugins(\/|$)/;
 const MAX_SKILL_BYTES = 200 * 1024, MAX_PER_PLACE = 200;
 const VERSIONISH = /^(v?\d+(\.\d+)*([-+.].*)?|[0-9a-f]{7,40})$/i;
 
